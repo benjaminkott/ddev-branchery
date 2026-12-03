@@ -17,6 +17,13 @@ with nothing in the message about the directory that was copied. ``.git``,
 ``.ddev`` and the directory the worktrees live in never travel, whatever is
 written; a recipe that names one of them is refused.
 
+``typo3-core`` also leaves ``.cache/phpstan`` and ``Build/.cache`` behind.
+``Build/Scripts/runTests.sh`` mounts the checkout at its own path, so phpstan's
+result cache and the linters' caches hold the paths of the worktree they were
+written in, and phpstan stops with an error on a cache from another one. The
+rest of ``.cache`` is composer's and npm's downloads, which are bound to no
+path and travel.
+
 A project changes the answer under ``copy``:
 
 ..  code-block:: yaml

@@ -201,6 +201,30 @@ final class WorktreeOperationsTest extends TestCase
         self::assertSame('c0ffee0123456789', $this->wiring->worktrees->metadata('review')['forkedAt'] ?? null);
     }
 
+    /**
+     * The core's test runner keeps its tools' caches under .cache by absolute
+     * path, and phpstan dies on a result cache written for another worktree --
+     * while the downloads beside it in the same directory are worth carrying.
+     */
+    public function testACoreForkLeavesThePathBoundCachesBehind(): void
+    {
+        $this->wiring->recipe("profile: typo3-core\n");
+        foreach (['.cache/phpstan', '.cache/composer', 'Build/.cache', 'vendor'] as $directory) {
+            (new Filesystem())->mkdir($this->wiring->root . '/' . $directory);
+        }
+        $web = $this->wiring->web;
+        $web->answer('rev-parse --verify --quiet refs/heads/review', '', 1);
+        $web->answer('ls-files --others --ignored', ".cache/\nBuild/.cache/\nvendor/");
+
+        $this->wiring->manager->fork('review', null, null, $this->reporter());
+
+        $copy = self::lineWith($web->lines(), 'tar -cf');
+        self::assertStringContainsString("--exclude='.cache/phpstan'", $copy);
+        self::assertStringContainsString("--exclude='Build/.cache'", $copy);
+        self::assertStringNotContainsString("--exclude='.cache' ", $copy);
+        self::assertMatchesRegularExpression("/ -- '\\.cache' 'vendor' \\|/", $copy);
+    }
+
     /** The build finishes either way; what it says at the end is what differs. */
     #[DataProvider('answers')]
     public function testABuildAsksItsEntrypointsAndSaysWhatTheyAnswer(string $status, bool $concerning): void

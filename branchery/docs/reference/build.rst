@@ -112,9 +112,10 @@ data.
 #.  **Carrying over unversioned files.** Everything git ignores in the source is
     copied over — ``vendor/``, generated files, configuration, uploads --
     except what a run leaves behind: ``var``, ``typo3temp``, ``.vscode``,
-    ``.idea``, and always ``.git``, ``.ddev`` and the worktrees themselves. The
-    log says how many entries travelled; ``-v`` names each. A project changes
-    the list under ``copy``; see :ref:`copied-files`.
+    ``.idea`` (under ``typo3-core`` also ``.cache/phpstan`` and
+    ``Build/.cache``), and always ``.git``, ``.ddev`` and the worktrees
+    themselves. The log says how many entries travelled; ``-v`` names each. A
+    project changes the list under ``copy``; see :ref:`copied-files`.
 
 #.  **Building the worktree.** The build phases of ``add``: reading how this
     is built, choosing the versions, installing dependencies, writing the

@@ -43,12 +43,18 @@ data:
   addresses:
     - typo3conf/sites
 
+# Build/Scripts/runTests.sh mounts the checkout at its own path, so the caches
+# its tools keep by file -- phpstan's result cache, eslint's and stylelint's --
+# hold the source worktree's paths, and phpstan dies on them. The rest of .cache
+# is composer's and npm's downloads, which are worth having and bound to nothing.
 copy:
   except:
     - var
     - typo3temp
     - .vscode
     - .idea
+    - .cache/phpstan
+    - Build/.cache
 
 # Both halves of the toolchain. Work on the core happens under Build/ as much as
 # under typo3/, and a worktree without them is one where the first "grunt build"
