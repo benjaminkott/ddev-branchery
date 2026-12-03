@@ -240,6 +240,9 @@ final readonly class Surroundings
 
         if (!$this->git->tracks($name, '.vscode/settings.json')) {
             $this->files->write($directory . '/settings.json', json_encode([
+                // A file search can ignore search.exclude, and following links walks the
+                // source tree again for every test instance.
+                'search.followSymlinks' => false,
                 'search.exclude' => ['**/vendor' => true, '**/typo3temp' => true, '**/node_modules' => true],
                 'terminal.integrated.env.linux' => [
                     'BRANCHERY_NAME' => $name,

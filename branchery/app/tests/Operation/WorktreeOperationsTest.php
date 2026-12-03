@@ -578,6 +578,19 @@ final class WorktreeOperationsTest extends TestCase
         ]), file_get_contents($sites . '/config.yaml'));
     }
 
+    /** A test instance links whole source trees, so a search that follows links walks them once per instance. */
+    public function testAWorktreeWindowDoesNotSearchThroughLinks(): void
+    {
+        $this->wiring->worktree('my-fix');
+        $this->wiring->web->answer('ls-files --error-unmatch', '', 1);
+
+        $this->wiring->surroundings->writeEditorConfiguration('my-fix', 'https://my-fix.blog.ddev.site/');
+
+        $settings = json_decode((string) file_get_contents($this->wiring->worktree('my-fix') . '/.vscode/settings.json'), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($settings);
+        self::assertFalse($settings['search.followSymlinks'] ?? null);
+    }
+
     /**
      * The other addresses are "<worktree>-<label>", so a name can be another
      * worktree's address without being its name -- from either side.

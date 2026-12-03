@@ -22,12 +22,12 @@ Building a worktree creates ``.worktrees/<name>/.vscode/`` with its own
 ..  table:: What is written
     :name: editor-files
 
-    ================= =================================================================================================
+    ================= ========================================================================================================================================
     File              Contents
-    ================= =================================================================================================
+    ================= ========================================================================================================================================
     ``launch.json``   an Xdebug listener on port 9003, mapping the worktree's container path to the open folder
-    ``settings.json`` search exclusions for ``vendor``, ``node_modules`` and ``typo3temp``, and the terminal environment
-    ================= =================================================================================================
+    ``settings.json`` search that does not follow symlinks, search exclusions for ``vendor``, ``node_modules`` and ``typo3temp``, and the terminal environment
+    ================= ========================================================================================================================================
 
 The terminal of a worktree window knows where it stands:
 
