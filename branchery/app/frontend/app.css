@@ -27,7 +27,7 @@ branchery-commit {
 
 /* What is always there keeps its width; the name gives way and is cut. A card
    has the whole width for it, and there it wraps. */
-:is(.branchery-worktrees, .branchery-branches):not(:state(cards)) {
+:is(.branchery-worktrees, .branchery-branches, .branchery-foreign):not(:state(cards)) {
     :is(th, td):not(:first-child) {
         inline-size: 1%;
         white-space: nowrap;
@@ -38,8 +38,13 @@ branchery-commit {
     }
 }
 
-:is(.branchery-worktrees, .branchery-branches):state(cards) td:first-child bk-text {
+:is(.branchery-worktrees, .branchery-branches, .branchery-foreign):state(cards) td:first-child bk-text {
     white-space: normal;
+}
+
+/* A path has no blank to break at. */
+.branchery-foreign td:first-child {
+    overflow-wrap: anywhere;
 }
 
 /* Held back for as long as a fast answer takes: a page that said it was reading

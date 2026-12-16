@@ -8,7 +8,7 @@
  * -- without a page around it.
  */
 
-import type { Branch, Worktree } from '../types.js';
+import type { Branch, ForeignWorktree, Worktree } from '../types.js';
 
 export function matching(worktrees: readonly Worktree[], needle: string): Worktree[] {
     return worktrees.filter((worktree) =>
@@ -35,6 +35,13 @@ export function matching(worktrees: readonly Worktree[], needle: string): Worktr
  */
 export function matchingBranches(branches: readonly Branch[], needle: string): Branch[] {
     return branches.filter((branch) => found([branch.name, branch.tip?.subject ?? ''].join(' '), needle));
+}
+
+/** And for the worktrees that are only shown, which are told apart by where they are. */
+export function matchingForeign(worktrees: readonly ForeignWorktree[], needle: string): ForeignWorktree[] {
+    return worktrees.filter((worktree) =>
+        found([worktree.path, worktree.branch ?? '', worktree.tip?.subject ?? ''].join(' '), needle),
+    );
 }
 
 /** Whether every word of the search is somewhere in the text. */

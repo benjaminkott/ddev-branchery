@@ -6,7 +6,7 @@ import { api } from '../api.js';
 import { repositoryName } from '../dom.js';
 import { keep, recall } from '../kept.js';
 import { go } from '../router.js';
-import { found, matching, matchingBranches } from '../rules/filter.js';
+import { found, matching, matchingBranches, matchingForeign } from '../rules/filter.js';
 import { finished } from '../rules/finished.js';
 import { byBase } from '../rules/lineage.js';
 import { heading, listing, type ListState } from '../rules/listing.js';
@@ -16,7 +16,7 @@ import { reportError, setError, state, t } from '../state.js';
 import type { JobHandlers, Worktree } from '../types.js';
 import { lastError, section, valueOf, wayOut } from './controls.js';
 import { openCreate } from './create.js';
-import { branchRow, checkout, making, row } from './rows.js';
+import { branchRow, checkout, foreignRow, making, row } from './rows.js';
 import { openTidy } from './tidy.js';
 import { View } from './view.js';
 import { bar } from './waiting.js';
@@ -104,7 +104,7 @@ export class OverviewView extends View {
                     >${t('nav.newWorktree')}</bk-button
                 >
             </bk-page-header>
-            ${checkout()} ${this.worktrees(all, shown)} ${this.freeBranches()}
+            ${checkout()} ${this.worktrees(all, shown)} ${this.foreign()} ${this.freeBranches()}
         </bk-grid>`;
     }
 
@@ -265,6 +265,38 @@ export class OverviewView extends View {
     private showAll(): void {
         this.asked = 'all';
         this.narrow('');
+    }
+
+    /** Worktrees that are not Branchery's, under its own and with nothing to press. */
+    private foreign(): TemplateResult | typeof nothing {
+        const matched = matchingForeign(state.foreignWorktrees, this.needle);
+        // Where they stand is a question about the worktrees managed here alone.
+        if (state.loading || matched.length === 0 || this.asked !== 'all') {
+            return nothing;
+        }
+
+        return section(
+            t('overview.foreign', { count: matched.length }),
+            html`<bk-text muted>${t('overview.foreignNote')}</bk-text>
+                <bk-table
+                    surface
+                    hover-rows
+                    responsive="cards"
+                    class="branchery-foreign"
+                    label=${t('overview.foreign', { count: matched.length })}
+                >
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col" data-card="title">${t('table.path')}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${matched.map(foreignRow)}
+                        </tbody>
+                    </table>
+                </bk-table>`,
+        );
     }
 
     /**

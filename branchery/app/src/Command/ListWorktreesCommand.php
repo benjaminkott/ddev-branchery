@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Command;
 
+use App\Model\ForeignWorktree;
 use App\Model\Worktree;
 use App\Text;
 use App\Worktree\Worktrees;
@@ -60,6 +61,18 @@ final class ListWorktreesCommand extends Command
 
         $style->table(['Worktree', 'Branch', 'PHP', 'Database', 'Address', 'State'], $rows);
         $style->writeln(' * the project checkout');
+
+        // Not in the JSON: that is the list of what can be handed back to the
+        // other commands, and these cannot.
+        $foreign = $this->worktrees->foreign();
+        if ($foreign !== []) {
+            $style->newLine();
+            $style->writeln(' Not managed by Branchery:');
+            $style->table(['Path', 'Branch'], array_map(
+                static fn (ForeignWorktree $worktree): array => [$worktree->path, $worktree->branch ?? 'on no branch'],
+                $foreign,
+            ));
+        }
 
         return Command::SUCCESS;
     }

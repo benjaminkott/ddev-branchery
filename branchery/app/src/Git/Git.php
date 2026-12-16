@@ -60,6 +60,12 @@ final readonly class Git
         return $this->facts->worktreeBranches();
     }
 
+    /** @return list<array{path: string, branch: ?string}> */
+    public function foreignCheckouts(): array
+    {
+        return $this->facts->foreignCheckouts();
+    }
+
     /** @return list<string> */
     public function remotes(): array
     {
@@ -325,9 +331,9 @@ final readonly class Git
         return $this->repository->removeWorktree($name);
     }
 
-    public function pruneWorktrees(): void
+    public function forgetWorktree(string $name): void
     {
-        $this->repository->pruneWorktrees();
+        $this->repository->forgetWorktree($name);
     }
 
     public function deleteBranch(string $branch): CommandResult

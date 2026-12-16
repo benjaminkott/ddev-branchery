@@ -92,10 +92,19 @@ final readonly class Repository
         return $this->runner->work('worktree', 'remove', '--force', $this->project->hostWorktreeDirectory($name));
     }
 
-    public function pruneWorktrees(): void
+    /**
+     * The entry of a worktree whose directory is gone, locked or not. Never
+     * `worktree prune`: the web container sees the project alone, and to git in
+     * there every worktree standing anywhere else is gone as well.
+     */
+    public function forgetWorktree(string $name): void
     {
+        // With the directory there, the same command would delete what is in it.
+        if (file_exists($this->project->worktreeDirectory($name))) {
+            return;
+        }
         $lock = $this->locks->hold(Locks::REPOSITORY);
-        $this->runner->work('worktree', 'prune');
+        $this->runner->work('worktree', 'remove', '--force', '--force', $this->pathFor($name));
     }
 
     public function deleteBranch(string $branch): CommandResult
@@ -118,15 +127,28 @@ final readonly class Repository
         // Writes the repository's list of worktrees and creates the branch. Over
         // in a moment, so the lock is here and not around the operation.
         $lock = $this->locks->hold(Locks::REPOSITORY);
-        // A worktree deleted by hand is still in git's list, and blocks adding one
-        // at the same path.
-        $this->runner->work('worktree', 'prune');
+        $this->forgetDeleted();
         $result = $this->runner->work(...$arguments);
         if ($result->isSuccessful()) {
             $this->repairPaths($name);
         }
 
         return $result;
+    }
+
+    /**
+     * A worktree deleted by hand is still in git's list, and blocks its path and
+     * its branch. Only those made here -- see forgetWorktree().
+     */
+    private function forgetDeleted(): void
+    {
+        foreach (GitOutput::checkoutsOf($this->runner->run('worktree', 'list', '--porcelain')->output) as ['path' => $path]) {
+            if ($this->project->isWorktreeDirectory($this->project->hostPath($path))
+                && !file_exists($this->project->worktreeDirectory(basename($path)))) {
+                // Without --force, so that a lock somebody put on one is kept.
+                $this->runner->work('worktree', 'remove', $path);
+            }
+        }
     }
 
     /**

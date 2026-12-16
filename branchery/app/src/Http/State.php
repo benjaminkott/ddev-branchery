@@ -60,6 +60,7 @@ final readonly class State
             'branch' => $this->git->currentBranch(),
             'project' => $this->worktrees->project(),
             'worktrees' => $worktrees,
+            'foreignWorktrees' => $this->worktrees->foreign(),
             'branches' => $this->worktrees->availableBranches(),
             'remotes' => $this->git->remotes(),
             'repository' => $this->git->repositoryUrl(),

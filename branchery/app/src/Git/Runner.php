@@ -98,6 +98,10 @@ final class Runner
 
     private function git(string $directory, bool $working, string ...$arguments): CommandResult
     {
-        return $this->web->run(array_values(['git', '-C', $directory, ...$arguments]), null, $working);
+        // A fetch may tidy the repository on its way out, and would drop every
+        // worktree this container cannot see -- see Repository::forgetWorktree().
+        $keeping = $working ? ['-c', 'gc.worktreePruneExpire=never'] : [];
+
+        return $this->web->run(array_values(['git', '-C', $directory, ...$keeping, ...$arguments]), null, $working);
     }
 }

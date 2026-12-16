@@ -160,6 +160,7 @@ export function createApi() {
             branch: world.branch,
             project: world.project,
             worktrees: world.worktrees,
+            foreignWorktrees: world.foreignWorktrees,
             branches: available(),
             remotes: world.remotes,
             repository: world.repository ?? null,
@@ -186,9 +187,20 @@ export function createApi() {
 
     /** Branches that do not have a worktree yet. */
     function available() {
-        const taken = new Set([world.project?.branch, ...world.worktrees.map((entry) => entry.branch)]);
+        const taken = new Set(
+            [world.project, ...world.worktrees, ...world.foreignWorktrees].map((entry) => entry?.branch),
+        );
 
         return world.branches.filter((branch) => !taken.has(branch.name));
+    }
+
+    /** Why a branch cannot be checked out, where a worktree that is only shown has it. */
+    function heldElsewhere(branch) {
+        const found = world.foreignWorktrees.find((entry) => entry.branch === branch);
+
+        return found
+            ? `Branch "${branch}" is checked out in ${found.path}, a worktree Branchery does not manage.`
+            : null;
     }
 
     /**
@@ -290,6 +302,11 @@ export function createApi() {
             return error('Invalid ref.');
         }
 
+        const held = fork ? null : heldElsewhere(branch);
+        if (held !== null) {
+            return accepted(refused(plans.add(name, branch), name, 'worktree:add', held));
+        }
+
         // The release branch of this invented project is where the copied data
         // does not fit the code it lands in -- the one outcome that cannot be
         // produced on demand against a real one.
@@ -345,7 +362,8 @@ export function createApi() {
             return error('Invalid ref.');
         }
 
-        const warnings = [];
+        const held = fork ? null : heldElsewhere(branch);
+        const warnings = held === null ? [] : [held];
         if (base !== '' && !names(base)) {
             warnings.push(`"${base}" names no commit to branch off.`);
         }

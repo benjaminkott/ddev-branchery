@@ -44,6 +44,18 @@ Moving commands are deliberately narrow. ``pull`` uses only a fast-forward,
 ``restore`` switches to the recorded branch, and ``discard`` is the explicitly
 destructive way to reset that branch to its upstream.
 
+..  _architecture-foreign:
+
+Worktrees beside the project
+============================
+
+The containers see the project's directory and nothing beside it. To git in
+there, a worktree standing anywhere else looks deleted, and ``git worktree
+prune`` would drop it from the repository. Branchery therefore never prunes: it
+drops the entry of a worktree it made itself, by name, and keeps git from
+pruning when a fetch tidies the repository. Running ``git worktree prune`` or
+``git gc`` through ``ddev exec`` has no such guard.
+
 ..  _architecture-copies:
 
 Work under another hash

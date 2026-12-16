@@ -317,7 +317,41 @@ final class WorktreeOperationsTest extends TestCase
 
         self::assertTrue($web->ran('DROP DATABASE'), 'the database was left behind: ' . implode("\n", $web->lines()));
         self::assertTrue($web->ran('worktree remove'), 'the checkout was left behind');
-        self::assertTrue($web->ran('worktree prune'), "git's entry was left behind");
+        self::assertFalse($web->ran('worktree prune'), 'worktrees this container cannot see were dropped with it');
+    }
+
+    /** Said before the press and refused before anything is made, git having no second checkout of a branch. */
+    public function testABranchCheckedOutBesideTheProjectIsRefused(): void
+    {
+        $web = $this->wiring->web;
+        $web->answer('worktree list --porcelain', "\x1ehead\nmain\n\x1eworktrees\nworktree /home/dev/elsewhere\nHEAD 1a2b3c4\nbranch refs/heads/held\n");
+
+        $warnings = $this->wiring->manager->foresee('held', false, null, null)['warnings'];
+        self::assertStringContainsString('checked out in /home/dev/elsewhere', implode("\n", $warnings));
+
+        try {
+            $this->wiring->manager->add('held', null, $this->reporter());
+            self::fail('a branch checked out beside the project was taken');
+        } catch (\InvalidArgumentException $refusal) {
+            self::assertStringContainsString('checked out in /home/dev/elsewhere', $refusal->getMessage());
+        }
+        self::assertFalse($web->ran('worktree add'));
+    }
+
+    /** git refuses one holding a submodule, and the entry is dropped once the directory is gone. */
+    public function testARemovalGitRefusesStillTakesTheEntry(): void
+    {
+        $directory = $this->wiring->worktree('my-fix');
+        $web = $this->wiring->web;
+        $there = null;
+        $web->whileRunning('worktree remove --force --force', static function () use (&$there, $directory): void {
+            $there = is_dir($directory);
+        });
+        $web->answer('worktree remove', '', 128, 'working trees containing submodules cannot be moved or removed');
+
+        $this->wiring->manager->remove('my-fix', $this->reporter());
+
+        self::assertFalse($there, "git's entry was left behind, or asked for while the directory stood");
     }
 
     /**

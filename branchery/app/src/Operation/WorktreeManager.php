@@ -89,6 +89,10 @@ final readonly class WorktreeManager
         $this->assertNew($name, $branch);
 
         $startPoint = $this->startPointFor($branch);
+        $held = $this->heldElsewhere($branch);
+        if ($held !== null) {
+            throw new \InvalidArgumentException($held);
+        }
         $here = $startPoint === $branch;
 
         $reporter->expect(8);
@@ -315,6 +319,10 @@ final readonly class WorktreeManager
         } catch (\InvalidArgumentException $refusal) {
             $refusals[] = $refusal->getMessage();
         }
+        $held = $fork ? null : $this->heldElsewhere($branch);
+        if ($held !== null) {
+            $refusals[] = $held;
+        }
         $php = null;
 
         try {
@@ -399,6 +407,14 @@ final readonly class WorktreeManager
         if (!$this->worktrees->exists($name)) {
             throw new \InvalidArgumentException(sprintf('Worktree "%s" does not exist.', $name));
         }
+    }
+
+    /** git would refuse it as well, but only once the first step is through. */
+    private function heldElsewhere(string $branch): ?string
+    {
+        $path = $this->worktrees->foreignPathOf($branch);
+
+        return $path === null ? null : sprintf('Branch "%s" is checked out in %s, a worktree Branchery does not manage.', $branch, $path);
     }
 
     private function assertNew(string $name, string $branch): void

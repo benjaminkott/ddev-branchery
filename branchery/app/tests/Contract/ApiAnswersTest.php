@@ -240,6 +240,11 @@ final class ApiAnswersTest extends TestCase
             'HEAD 1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d',
             'branch refs/heads/13.4',
             '',
+            // One beside the project, which is shown and not managed.
+            'worktree /home/dev/elsewhere',
+            'HEAD 1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d',
+            'branch refs/heads/main',
+            '',
             "\x1eremotes",
             "origin\thttps://github.com/example/site.git",
         ]));

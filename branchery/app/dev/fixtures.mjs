@@ -319,6 +319,23 @@ export function createWorld() {
             }),
         ],
         /**
+         * Made beside the project, by hand or by another tool: one on a branch, one
+         * on none, and one whose path nothing has room for.
+         */
+        foreignWorktrees: [
+            {
+                path: '/home/dev/projects/branchery-review',
+                branch: 'review/94770',
+                tip: { sha: 'cc5e4a1', subject: '[BUGFIX] Read the mount point of a shortcut' },
+            },
+            { path: '/tmp/bisect', branch: null, tip: null },
+            {
+                path: '/home/dev/projects/branchery/.claude/worktrees/add-fallback-to-typoscript-conditions-in-every-template-there-is',
+                branch: 'bugfix/slug-collisions',
+                tip: { sha: '58cd913', subject: '[BUGFIX] Keep two pages of the same name apart' },
+            },
+        ],
+        /**
          * Branches without a worktree yet, the one that moved last first -- the order
          * git is asked in. More of them than the list shows at once, so the press that
          * brings the rest is there to look at; and one that is on no remote.

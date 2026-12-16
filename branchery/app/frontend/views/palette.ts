@@ -41,6 +41,22 @@ function places(): CommandItem[] {
                 group: t('nav.worktrees'),
                 href: `#/w/${encodeURIComponent(worktree.name)}`,
             })),
+        // One on no branch has no page to lead to.
+        ...state.foreignWorktrees.flatMap(({ path, branch, tip }) =>
+            branch === null
+                ? []
+                : [
+                      {
+                          id: `f:${path}`,
+                          label: path,
+                          description: branch,
+                          keywords: [branch, tip?.subject ?? ''],
+                          icon: 'account-tree',
+                          group: t('nav.worktrees'),
+                          href: `#/b/${encodeURIComponent(branch)}`,
+                      },
+                  ],
+        ),
         ...state.branches.map((branch) => ({
             id: `b:${branch.name}`,
             label: branch.name,

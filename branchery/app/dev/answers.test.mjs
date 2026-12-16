@@ -163,6 +163,7 @@ describe('the shapes the interface is written against', () => {
     const DECLARED = {
         state: 'ServerState',
         worktree: 'Worktree',
+        foreignWorktree: 'ForeignWorktree',
         entrypoint: 'Entrypoint',
         address: 'Address',
         editor: 'Editor',

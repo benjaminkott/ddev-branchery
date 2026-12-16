@@ -85,7 +85,11 @@ export class BranchView extends View {
      * An address outlives the list it was read in, and offering a second checkout
      * of a branch that has one is offering an operation that will be refused.
      */
-    private offer(branch: BranchDetail): TemplateResult {
+    private offer(branch: BranchDetail): TemplateResult | typeof nothing {
+        if (heldAt(branch.name) !== null) {
+            return nothing;
+        }
+
         return branch.worktree === null
             ? html`<bk-button
                   slot="actions"
@@ -135,12 +139,20 @@ function marks(branch: BranchDetail): TemplateResult | typeof nothing {
     return !branch.onRemote && state.remotes.length > 0 ? chip(t('table.nowhere'), 'warning', 'badges') : nothing;
 }
 
+/** Where it is checked out, if in a worktree that is only shown. */
+function heldAt(branch: string): string | null {
+    return state.foreignWorktrees.find((worktree) => worktree.branch === branch)?.path ?? null;
+}
+
 /** Where the branch stands, in the rows the worktree's page says the same in. */
 function groups(branch: BranchDetail): FactGroup[] {
+    const held = heldAt(branch.name);
+
     return [
         {
             title: t('detail.repository'),
             facts: [
+                ...(held === null ? [] : [{ label: t('detail.checkedOutAt'), value: held }]),
                 ...(branch.base === null
                     ? []
                     : [

@@ -30,7 +30,7 @@ use App\Worktree\Worktrees;
  *
  * The one step that must get through even when the one before it did not is the
  * directory: git refuses to remove a worktree holding a submodule or a locked
- * one, and its entry is then stale, which pruning clears.
+ * one, and its entry is then stale and dropped by name.
  */
 final readonly class Removal
 {
@@ -69,12 +69,12 @@ final readonly class Removal
         $reporter->step('Removing worktree');
         $removed = $this->git->removeWorktree($name);
         // The directory goes either way: git refuses one holding a submodule or
-        // one that is locked, and its entry is then stale, which pruning clears.
+        // one that is locked, and its entry is then stale.
         // Said in the log, a step ticking green over an error being unreadable.
         $this->files->remove($this->project->worktreeDirectory($name));
-        $this->git->pruneWorktrees();
         if (!$removed->isSuccessful()) {
-            $reporter->note(sprintf('git would not remove the worktree (%s); the directory was removed and the entry pruned.', $removed->message()));
+            $this->git->forgetWorktree($name);
+            $reporter->note(sprintf('git would not remove the worktree (%s); the directory was removed and its entry dropped.', $removed->message()));
         }
         $problems = [];
         if ($deleting !== null) {

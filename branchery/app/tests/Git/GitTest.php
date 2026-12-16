@@ -16,8 +16,6 @@ use PHPUnit\Framework\TestCase;
  */
 final class GitTest extends TestCase
 {
-    private const string PREFIX = '/home/dev/projects/blog/.worktrees/';
-
     public function testEachWorktreeIsOnTheBranchItsBlockNames(): void
     {
         $listed = <<<'OUT'
@@ -35,8 +33,12 @@ final class GitTest extends TestCase
             OUT;
 
         self::assertSame(
-            ['v13' => '13.4', 'feature-checkout' => 'feature/checkout'],
-            GitOutput::branchesOf($listed, self::PREFIX),
+            [
+                ['path' => '/home/dev/projects/blog', 'branch' => 'main'],
+                ['path' => '/home/dev/projects/blog/.worktrees/v13', 'branch' => '13.4'],
+                ['path' => '/home/dev/projects/blog/.worktrees/feature-checkout', 'branch' => 'feature/checkout'],
+            ],
+            GitOutput::checkoutsOf($listed),
         );
     }
 
@@ -216,20 +218,15 @@ final class GitTest extends TestCase
         self::assertSame([], GitOutput::remotesOf("\n\n"));
     }
 
-    /** The checkout DDEV is configured in is in that list too, and is not one of them. */
-    public function testTheProjectsOwnCheckoutIsNotAWorktree(): void
+    /** A repository without a checkout of its own is named in that list, and has none. */
+    public function testABareRepositoryIsNoCheckout(): void
     {
-        $listed = <<<'OUT'
-            worktree /home/dev/projects/blog
-            HEAD 4f2a1c9c0e2b2e6e4f5a6b7c8d9e0f1a2b3c4d5e
-            branch refs/heads/main
-            OUT;
-
-        self::assertSame([], GitOutput::branchesOf($listed, self::PREFIX));
+        self::assertSame([], GitOutput::checkoutsOf("worktree /home/dev/projects/blog.git\nbare\n"));
+        self::assertSame([], GitOutput::checkoutsOf(''));
     }
 
     /** A checkout on no branch has none to name; its metadata says what it was made for. */
-    public function testAWorktreeWithoutABranchIsNotNamed(): void
+    public function testAWorktreeWithoutABranchNamesNone(): void
     {
         $listed = <<<'OUT'
             worktree /home/dev/projects/blog/.worktrees/v13
@@ -237,7 +234,7 @@ final class GitTest extends TestCase
             detached
             OUT;
 
-        self::assertSame([], GitOutput::branchesOf($listed, self::PREFIX));
+        self::assertSame([['path' => '/home/dev/projects/blog/.worktrees/v13', 'branch' => null]], GitOutput::checkoutsOf($listed));
     }
 
     public function testWhatAWorktreeHoldsIsReadOffItsBlock(): void

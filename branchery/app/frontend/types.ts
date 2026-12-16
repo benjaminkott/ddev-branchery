@@ -139,6 +139,17 @@ export interface Worktree {
 }
 
 /**
+ * A worktree of the repository made by hand or by another tool: shown, and
+ * nothing here acts on it.
+ */
+export interface ForeignWorktree {
+    path: string;
+    /** Null where the checkout is on no branch. */
+    branch: string | null;
+    tip: Tip | null;
+}
+
+/**
  * A branch nothing is checked out of. What a reader choosing one goes by is its
  * name, when it last moved, and what the commit on top of it is about --
  * "review/95618" says nothing on its own.
@@ -386,6 +397,7 @@ export interface ServerState {
     branch: string;
     project: Worktree | null;
     worktrees: Worktree[];
+    foreignWorktrees: ForeignWorktree[];
     /** Branches without a worktree, the one that moved last first */
     branches: Branch[];
     /** Remotes of the repository, origin first; empty without any */

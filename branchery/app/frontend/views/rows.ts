@@ -6,7 +6,7 @@
 import { html, nothing, type TemplateResult } from 'lit';
 import { host, slug } from '../dom.js';
 import { busyWith, doingWord, state, t } from '../state.js';
-import type { Branch, JobHandlers, RunningJob, Worktree } from '../types.js';
+import type { Branch, ForeignWorktree, JobHandlers, RunningJob, Worktree } from '../types.js';
 import { ago, chip, handOver } from './controls.js';
 import { remove } from './operations.js';
 import { askRebuild } from './rebuild.js';
@@ -216,6 +216,26 @@ export function branchRow(branch: Branch, create: (name: string) => void): Templ
                 label=${t('table.worktreeOf', { branch: branch.name })}
                 @click=${() => create(branch.name)}
             ></bk-button>
+        </td>
+    </tr>`;
+}
+
+/** No press and no menu: what there is to read is the branch, and only where there is one. */
+export function foreignRow(worktree: ForeignWorktree): TemplateResult {
+    const path = html`<bk-text variant="inherit" strong mono>${worktree.path}</bk-text>`;
+
+    return html`<tr>
+        <td>
+            <bk-lines>
+                ${
+                    worktree.branch === null
+                        ? path
+                        : html`<a data-row-link href="#/b/${encodeURIComponent(worktree.branch)}">${path}</a>`
+                }
+                <bk-text variant="small" muted overflow="ellipsis"
+                    >${[worktree.branch ?? t('table.detached'), worktree.tip?.subject ?? ''].filter((part) => part !== '').join(' · ')}</bk-text
+                >
+            </bk-lines>
         </td>
     </tr>`;
 }

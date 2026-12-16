@@ -177,6 +177,7 @@
             "branch": "string",
             "project": "?@worktree",
             "worktrees": "[@worktree]",
+            "foreignWorktrees": "[@foreignWorktree]",
             "branches": "[@branch]",
             "remotes": "[string]",
             "repository": "?string",
@@ -224,6 +225,11 @@
             "base": "?@cut",
             "tip": "?@tip",
             "account": "?@account"
+        },
+        "foreignWorktree": {
+            "path": "string",
+            "branch": "?string",
+            "tip": "?@tip"
         },
         "entrypoint": {
             "name": "string",

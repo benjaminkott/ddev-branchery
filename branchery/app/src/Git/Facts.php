@@ -86,7 +86,29 @@ final class Facts
      */
     public function worktreeBranches(): array
     {
-        return $this->head()['worktrees'];
+        $branches = [];
+        foreach ($this->head()['checkouts'] as ['path' => $path, 'branch' => $branch]) {
+            if ($branch !== null && $this->project->isWorktreeDirectory($path)) {
+                $branches[basename($path)] = $branch;
+            }
+        }
+
+        return $branches;
+    }
+
+    /**
+     * The checkouts of this repository that are neither the project's own nor one
+     * of the worktrees made here.
+     *
+     * @return list<array{path: string, branch: ?string}>
+     */
+    public function foreignCheckouts(): array
+    {
+        return array_values(array_filter(
+            $this->head()['checkouts'],
+            fn (array $checkout): bool => $checkout['path'] !== $this->project->hostRoot()
+                && !$this->project->isWorktreeDirectory($checkout['path']),
+        ));
     }
 
     /**
@@ -120,7 +142,7 @@ final class Facts
      * of it on every look, and each is otherwise a container call away; a caller
      * wanting one pays for the rest.
      *
-     * @return array{branch: string, worktrees: array<string, string>, remotes: array<string, string>}
+     * @return array{branch: string, checkouts: list<array{path: string, branch: ?string}>, remotes: array<string, string>}
      */
     private function head(): array
     {
@@ -140,9 +162,9 @@ final class Facts
 
             return [
                 'branch' => trim($said['head'] ?? ''),
-                'worktrees' => GitOutput::branchesOf(
-                    $said['worktrees'] ?? '',
-                    $this->project->hostWorktreesDirectory() . '/',
+                'checkouts' => array_map(
+                    fn (array $checkout): array => ['path' => $this->project->hostPath($checkout['path']), 'branch' => $checkout['branch']],
+                    GitOutput::checkoutsOf($said['worktrees'] ?? ''),
                 ),
                 // A remote called "13" becomes an integer key, which no strict
                 // comparison against a name from a request would match.

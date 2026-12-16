@@ -472,28 +472,32 @@ final readonly class GitOutput
     }
 
     /**
-     * Only what lies under the given directory: the project's own checkout is in
-     * that list too, and is not one of the worktrees.
+     * Every checkout git has written down, the main one included. A bare
+     * repository is in that list as well and is not a checkout.
      *
-     * @return array<string, string>
+     * @return list<array{path: string, branch: ?string}>
      */
-    public static function branchesOf(string $output, string $prefix): array
+    public static function checkoutsOf(string $output): array
     {
-        $branches = [];
-        $name = null;
-        foreach (explode("\n", $output) as $line) {
-            $line = trim($line);
-            if (str_starts_with($line, 'worktree ')) {
-                $path = substr($line, \strlen('worktree '));
-                $name = str_starts_with($path, $prefix) ? substr($path, \strlen($prefix)) : null;
-
-                continue;
+        $checkouts = [];
+        foreach (preg_split('/\n\s*\n/', $output) ?: [] as $entry) {
+            $path = null;
+            $branch = null;
+            foreach (explode("\n", $entry) as $line) {
+                $line = trim($line);
+                if (str_starts_with($line, 'worktree ')) {
+                    $path = substr($line, \strlen('worktree '));
+                } elseif (str_starts_with($line, 'branch refs/heads/')) {
+                    $branch = substr($line, \strlen('branch refs/heads/'));
+                } elseif ($line === 'bare') {
+                    continue 2;
+                }
             }
-            if ($name !== null && str_starts_with($line, 'branch refs/heads/')) {
-                $branches[$name] = substr($line, \strlen('branch refs/heads/'));
+            if ($path !== null) {
+                $checkouts[] = ['path' => $path, 'branch' => $branch];
             }
         }
 
-        return $branches;
+        return $checkouts;
     }
 }

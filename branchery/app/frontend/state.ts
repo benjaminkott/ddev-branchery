@@ -13,6 +13,7 @@ export const { state, subscribe } = createStore<AppState>({
     tld: location.host,
     projectName: '',
     worktrees: [],
+    foreignWorktrees: [],
     project: null,
     branch: '',
     branches: [],
@@ -111,6 +112,7 @@ async function load(): Promise<RunningJob[]> {
     // the container answering can be older than this page was built against --
     // which is the very state `updateWaiting` reports.
     put('projectName', data.projectName ?? '');
+    put('foreignWorktrees', data.foreignWorktrees ?? []);
     put('recipeProblem', data.recipeProblem ?? null);
     put('unconfigured', data.unconfigured === true);
     put('version', data.version ?? '');

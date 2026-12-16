@@ -238,6 +238,35 @@ health_check() {
   echo "$output" | grep -vq "demo"
 }
 
+# The web container sees the project and nothing beside it, so to git in there a
+# worktree standing elsewhere looks deleted.
+@test "a worktree beside the project is shown and outlives the others" {
+  set -eu -o pipefail
+  cd "${TESTDIR}"
+  install_addon
+  ddev restart -y >/dev/null
+
+  local outside
+  outside="$(mktemp -d -t ddev-outside-XXXXXX)/review"
+  git worktree add -q -b review "${outside}"
+
+  ddev branchery worktree:fork demo >/dev/null
+  run ddev branchery worktree:list
+  echo "$output" | grep -qF "${outside}"
+  run ddev branchery worktree:list --format=json
+  [ "$(echo "$output" | grep -cF "${outside}")" -eq 0 ]
+
+  run ddev branchery worktree:add review
+  [ "$status" -ne 0 ]
+  echo "$output" | grep -qF "is checked out in"
+
+  ddev branchery worktree:remove demo >/dev/null
+  run git worktree list
+  echo "$output" | grep -qF "${outside}"
+  [ "$(git -C "${outside}" rev-parse --abbrev-ref HEAD)" = review ]
+  rm -rf "$(dirname "${outside}")"
+}
+
 # The way a program drives this: hand the work to the background, ask after it
 # until it is over, and read a document rather than a screen of steps. None of
 # it is testable anywhere but here.

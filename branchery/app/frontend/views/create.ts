@@ -73,7 +73,8 @@ function taken(branch: string): boolean {
         branch === state.branch ||
         state.project?.branch === branch ||
         state.branches.some((free) => free.name === branch) ||
-        state.worktrees.some((worktree) => worktree.branch === branch)
+        state.worktrees.some((worktree) => worktree.branch === branch) ||
+        state.foreignWorktrees.some((worktree) => worktree.branch === branch)
     );
 }
 

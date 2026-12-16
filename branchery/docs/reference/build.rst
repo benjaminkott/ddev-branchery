@@ -34,8 +34,9 @@ Checks out a branch that exists locally or on a remote, and builds it.
 #.  **Checking out worktree.** ``git worktree add .worktrees/<name> <branch>``
     for a branch that is already here,
     ``git worktree add -b <branch> .worktrees/<name> origin/<branch>`` for one
-    that is not. An entry left behind by a worktree deleted by hand is pruned
-    first, so its name can be used again.
+    that is not. An entry left behind by a worktree deleted by hand is
+    dropped first, so its name and its branch can be used again. A branch checked
+    out in a :ref:`worktree made elsewhere <worktrees-foreign>` is refused.
 
 #.  **Reading how this is built.** The project's file, and the profile it
     names, decide the rest of the operation. What the worktree serves is written

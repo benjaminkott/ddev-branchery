@@ -46,6 +46,21 @@ quiet row says nothing there.
 Over the list, a note names the worktrees that look finished, with a press that
 removes them together. :ref:`worktrees-remove` says what that press does.
 
+..  _worktrees-foreign:
+
+Worktrees made elsewhere
+========================
+
+A worktree of the repository that was made by hand or by another tool is listed
+in a section of its own, with its path and its branch, and under the table of
+``ddev branchery worktree:list``. Branchery only shows these: it does not build,
+serve, change or remove one, and nothing it does drops one from git's list.
+
+Their branches are not among those without a worktree, because git checks a
+branch out only once. Whether such a directory still exists cannot be told from
+inside the container. One that is gone stays in the list until
+``git worktree prune`` is run on the host.
+
 ..  _worktrees-create:
 
 Create one

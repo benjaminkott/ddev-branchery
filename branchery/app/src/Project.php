@@ -90,6 +90,20 @@ final class Project
         return $this->hostWorktreesDirectory() . '/' . $name;
     }
 
+    /** A path as the host spells it: git resolves links, and may have written down the container's. */
+    public function hostPath(string $path): string
+    {
+        return $path === $this->projectRoot || str_starts_with($path, $this->projectRoot . '/')
+            ? $this->hostProjectRoot . substr($path, \strlen($this->projectRoot))
+            : $path;
+    }
+
+    /** Whether a path on the host is where one of the worktrees made here stands. */
+    public function isWorktreeDirectory(string $hostPath): bool
+    {
+        return \dirname($hostPath) === $this->hostWorktreesDirectory();
+    }
+
     /**
      * Relative, because the link is followed from inside a directory that has a
      * different absolute path in the two containers that read it.

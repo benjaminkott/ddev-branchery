@@ -49,7 +49,9 @@ The worktree list uses the same state names as the interface. It includes the
 branch a worktree was cut from, how that base and the current branch have moved,
 whether the build is unfinished or stale, and whether work is uncommitted,
 unpushed or behind its upstream. Scripts should read these fields instead of
-parsing the human table.
+parsing the human table. :ref:`Worktrees made elsewhere <worktrees-foreign>` are
+in that table but not in the JSON, which holds only what the other commands
+take; ``GET /api/state`` lists them as ``foreignWorktrees``.
 
 ..  _detached-operations:
 

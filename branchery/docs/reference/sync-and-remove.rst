@@ -86,7 +86,7 @@ question in the interface names what goes and sends ``force`` only for that.
     worktree that has wandered onto a patch — the patch's branch and the one it
     was made for. The question before the press says which. Where git refuses
     the worktree — one holding a submodule, or a locked one — the directory goes
-    anyway and the stale entry is pruned. A branch git will not delete ends the
+    anyway and its entry is dropped, that one alone. A branch git will not delete ends the
     operation as failed, after the cleaning up.
 
 #.  **Cleaning up.** Docroot link, metadata, PHP pool assignment, the

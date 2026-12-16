@@ -11,6 +11,7 @@ use App\Kept;
 use App\ManagedFiles;
 use App\Model\Branch;
 use App\Model\BranchDetail;
+use App\Model\ForeignWorktree;
 use App\Model\Worktree;
 use App\Model\WorktreeState;
 use App\Project;
@@ -401,6 +402,45 @@ final readonly class Worktrees
     }
 
     /**
+     * The worktrees of this repository that were made by somebody else -- by hand,
+     * or by another tool. Shown and nothing more: no operation takes one.
+     *
+     * @return list<ForeignWorktree>
+     */
+    public function foreign(): array
+    {
+        $checkouts = $this->git->foreignCheckouts();
+        if ($checkouts === []) {
+            return [];
+        }
+        $tips = [];
+        foreach ($this->git->branchesByRecency() as $branch) {
+            $tips[$branch->name] = $branch->tip;
+        }
+
+        return array_map(
+            static fn (array $checkout): ForeignWorktree => new ForeignWorktree(
+                $checkout['path'],
+                $checkout['branch'],
+                $tips[$checkout['branch'] ?? ''] ?? null,
+            ),
+            $checkouts,
+        );
+    }
+
+    /** Where a branch is checked out that git will not check out twice, if not in a worktree made here. */
+    public function foreignPathOf(string $branch): ?string
+    {
+        foreach ($this->git->foreignCheckouts() as $checkout) {
+            if ($checkout['branch'] === $branch) {
+                return $checkout['path'];
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Only the branches are read: what a worktree runs on and whether it was built
      * have no say in which branches are still free.
      *
@@ -414,6 +454,9 @@ final readonly class Worktrees
         $taken = [$this->git->currentBranch() => true];
         foreach ($this->names() as $name) {
             $taken[$this->branchOf($name, $branches[$name] ?? null)] = true;
+        }
+        foreach ($this->git->foreignCheckouts() as $checkout) {
+            $taken[$checkout['branch'] ?? ''] = true;
         }
 
         // In the order git gave them: the one that moved last is the one to show

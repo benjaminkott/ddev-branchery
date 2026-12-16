@@ -5,7 +5,7 @@
 
 import { strict as assert } from 'node:assert';
 import { describe, it } from 'node:test';
-import { matching, matchingBranches } from '../rules/filter.js';
+import { matching, matchingBranches, matchingForeign } from '../rules/filter.js';
 import type { Branch, Worktree } from '../types.js';
 
 /**
@@ -125,5 +125,19 @@ describe('matchingBranches', () => {
     it('reads a branch with nothing on top of it as one with nothing to find', () => {
         assert.deepEqual(free('12'), ['12.4']);
         assert.deepEqual(free('12.4 bugfix'), []);
+    });
+});
+
+describe('matchingForeign', () => {
+    const FOREIGN = [
+        { path: '/home/dev/review', branch: 'review/94770', tip: { sha: 'cc5e4a1', subject: '[BUGFIX] Read it' } },
+        { path: '/tmp/bisect', branch: null, tip: null },
+    ];
+    const paths = (needle: string): string[] => matchingForeign(FOREIGN, needle).map((worktree) => worktree.path);
+
+    it('finds one by where it stands, its branch and the commit on it', () => {
+        assert.deepEqual(paths('home 94770 read'), ['/home/dev/review']);
+        assert.deepEqual(paths('bisect'), ['/tmp/bisect']);
+        assert.deepEqual(paths(''), ['/home/dev/review', '/tmp/bisect']);
     });
 });
