@@ -9,6 +9,7 @@
  */
 
 import { html, render } from 'lit';
+import type { BkCheckboxGroup } from '@bk2k/ui/bk-checkbox-group.js';
 import { api } from '../api.js';
 import { reportError, t } from '../state.js';
 import type { JobHandlers, Worktree } from '../types.js';
@@ -32,28 +33,26 @@ export function openTidy(worktrees: Worktree[], handlers: TidyHandlers): void {
                 heading: t('tidy.heading'),
                 lead: t('tidy.lead'),
                 enter(body, control) {
-                    // The system's own set of boxes under one question. A choice takes a
-                    // label and a hint, both words, so the branch goes into the hint where
-                    // the reason already is -- one register fewer to read.
                     render(
-                        html`
-                    <sds-checkbox-group
-                        legend=${t('tidy.heading')}
-                        legend-said-only
-                        name="tidy"
-                        .choices=${offered.map((worktree) => ({
-                            label: worktree.name,
-                            value: worktree.name,
-                            hint: `${worktree.branch} \u00b7 ${why(worktree)}`,
-                        }))}
-                        .values=${[...chosen]}
-                        @sds-change=${(event: CustomEvent<readonly string[]>) => {
-                            chosen.clear();
-                            for (const name of event.detail) {
-                                chosen.add(name);
-                            }
-                            control.update();
-                        }}></sds-checkbox-group>`,
+                        html`<bk-checkbox-group
+                            aria-label=${t('tidy.heading')}
+                            @change=${(event: Event) => {
+                                chosen.clear();
+                                for (const name of (event.currentTarget as BkCheckboxGroup).value) {
+                                    chosen.add(name);
+                                }
+                                control.update();
+                            }}
+                            >${offered.map(
+                                (worktree) =>
+                                    html`<bk-checkbox
+                                        value=${worktree.name}
+                                        ?checked=${chosen.has(worktree.name)}
+                                        description=${`${worktree.branch} \u00b7 ${why(worktree)}`}
+                                        >${worktree.name}</bk-checkbox
+                                    >`,
+                            )}</bk-checkbox-group
+                        >`,
                         body,
                     );
                 },

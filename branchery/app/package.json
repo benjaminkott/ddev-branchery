@@ -7,10 +7,10 @@
     "license": "MIT",
     "scripts": {
         "dev": "node dev/server.mjs",
-        "build": "npm run build:soul && npm run build:i18n && npm run build:js && npm run build:css",
-        "build:js": "esbuild frontend/app.ts --bundle --format=esm --target=es2022 --minify --sourcemap --outfile=public/app.js",
+        "build": "npm run build:ui && npm run build:i18n && npm run build:js && npm run build:css",
+        "build:js": "esbuild frontend/app.ts --bundle --format=esm --target=es2022 --conditions=bk-static,bk-lang-de --minify --sourcemap --outfile=public/app.js",
         "build:css": "esbuild frontend/app.css --bundle --minify --outfile=public/app.css",
-        "build:soul": "node scripts/sync-soul.mjs",
+        "build:ui": "node scripts/sync-ui.mjs",
         "build:i18n": "node scripts/sync-translations.mjs",
         "build:tests": "rm -rf .tests && esbuild frontend/tests/*.test.ts --bundle --platform=node --format=esm --outdir=.tests --log-level=warning",
         "typecheck": "tsc --noEmit",
@@ -32,7 +32,7 @@
         "typescript-eslint": "8.72.0"
     },
     "dependencies": {
-        "@typo3/soul-frontend": "0.8.1",
+        "@bk2k/ui": "0.7.25",
         "lit": "^3.2.0"
     }
 }

@@ -22,10 +22,9 @@ export abstract class View extends LitElement {
     private letGo: (() => void)[] = [];
 
     /**
-     * Soul's stylesheet is the document's own, and a shadow root is where it
-     * stops: drawn in one, every page of this would come out unstyled. There is
-     * nothing a boundary would protect either -- these are the pages of this
-     * application and never a control somebody else embeds.
+     * In the document and not in a shadow root: the arrangement in app.css is
+     * the document's own, and a boundary would protect nothing -- these are the
+     * pages of this application and never a control somebody else embeds.
      */
     protected override createRenderRoot(): HTMLElement | DocumentFragment {
         return this;

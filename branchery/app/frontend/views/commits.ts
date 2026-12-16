@@ -1,133 +1,91 @@
 /**
- * What is on a branch, newest first, as the table it is read in. The same list
- * on two pages: a worktree's and a branch's. Only where the commits are read
- * from and where a subject leads differ, so those are handed in.
+ * What is on a branch, newest first -- the same list on a worktree's page and
+ * on a branch's. Only where the commits are read from and where a subject leads
+ * differ, so those are handed in.
  *
- * The rail down the left is the system's own: a ring where the branch stands
- * and a filled node for everything behind it, which is what makes a list of
- * subjects read as a history rather than as rows.
+ * Drawn on a line, which is what makes a list of subjects read as a history
+ * rather than as rows, and what a colour on it can say something about.
  */
 
 import { html, nothing, type TemplateResult } from 'lit';
-import type { Column, Row } from '@typo3/soul-frontend';
-import { formatWhen, saying } from '../dom.js';
-import { state, t } from '../state.js';
 import type { Reading } from '../rules/reading.js';
-import type { Commits } from '../types.js';
+import { t } from '../state.js';
+import type { Commit, Commits } from '../types.js';
+import { ago, chip, trouble as said } from './controls.js';
+import { bar } from './waiting.js';
 
-/**
- * The container's own page size, said again here -- the one thing the table can
- * be told about an answer that has not arrived is what was asked for. It mirrors
- * `ApiController::COMMIT_PAGE`, or the page waits at one height and arrives at
- * another.
- */
+/** The container's own page size, `ApiController::COMMIT_PAGE`: the list waits at the height it arrives at. */
 const PAGE = 10;
 
-/** What the columns are, which is what makes the shape known before the rows are. */
-function columns(): Column[] {
-    return [
-        { head: '', cls: 'sds-td-graph' },
-        { head: t('table.subject') },
-        { head: t('table.when'), cls: 'sds-td-meta', align: 'end', fit: true },
-        { head: t('table.author'), fit: true },
-        { head: t('table.commit'), cls: 'sds-td-name', fit: true },
-    ];
+function waitingCommits(): TemplateResult {
+    return html`<bk-timeline label=${t('detail.commitsHeading')}
+        >${Array.from(
+            { length: PAGE },
+            () => html`<bk-timeline-item>${bar('heading')}${bar('description')}</bk-timeline-item>`,
+        )}</bk-timeline
+    >`;
 }
 
-/**
- * The head is drawn and the body is bars at the height the rows will have: the
- * page says where the reading will land, and the list arrives in the room
- * already made for it.
- */
-export function waitingCommits(): TemplateResult {
-    return html`<sds-table scrollable loading loading-rows=${PAGE} .columns=${columns()}></sds-table>`;
+function commitLine(read: Commits, href: (sha: string) => string, first: unknown): TemplateResult {
+    return html`<bk-timeline label=${t('detail.commitsHeading')}
+        >${first}${read.commits.map((commit, at) => {
+            // Where the branch's own work ends: the first commit below the cut
+            // carries the base's name, which a graph says with a lane.
+            const cut = !commit.own && (at === 0 || read.commits[at - 1]?.own === true);
+
+            return entry(commit, href(commit.sha), cut ? read.base : null);
+        })}</bk-timeline
+    >`;
 }
 
-export function commitTable(read: Commits, href: (sha: string) => string): TemplateResult | typeof nothing {
-    if (read.commits.length === 0) {
-        return nothing;
+/** The subject leads into the commit and the hash out to the forge. */
+function entry(commit: Commit, href: string, base: string | null): TemplateResult {
+    return html`<bk-timeline-item tone=${tone(commit)}>
+        <bk-cluster slot="heading"
+            ><bk-link variant="title" href=${href}
+                ><bk-text variant="inherit" ?muted=${!commit.own}>${commit.subject}</bk-text></bk-link
+            >${commit.pushed ? nothing : chip(t('detail.notPushed'), 'warning')}${
+                base === null ? nothing : chip(base)
+            }</bk-cluster
+        >
+        <bk-text slot="description" variant="small" muted
+            >${commit.author} ·
+            ${
+                commit.url === null
+                    ? html`<bk-text variant="inherit" mono>${commit.sha}</bk-text>`
+                    : html`<bk-link variant="quiet" href=${commit.url} target="_blank"
+                          ><bk-text variant="inherit" mono>${commit.sha}</bk-text></bk-link
+                      >`
+            }</bk-text
+        >
+        ${ago(commit.when, 'end')}
+    </bk-timeline-item>`;
+}
+
+/** What is only here, what is the branch's own, and what was there before it. */
+function tone(commit: Commit): string {
+    if (!commit.pushed) {
+        return 'warning';
     }
 
-    return html`<sds-table
-        scrollable
-        .columns=${columns()}
-        .rows=${read.commits.map((commit, at): Row => {
-            // Where the branch's own work ends: what is below the cut is the base's,
-            // drawn in the muted ink, and the first row of it carries the base's name.
-            // A graph says this with a lane; the list said nothing.
-            const cut = !commit.own && (at === 0 || read.commits[at - 1]?.own === true);
-            // The subject leads into the commit, because it raises the question the
-            // page about one answers: a subject says what was meant and the diff says
-            // what was done. The hash beside it leads out to the forge.
-            const said = html`${
-                commit.pushed ? nothing : html`<sds-badge label=${t('detail.notPushed')} tone="warn"></sds-badge> `
-            }${
-                cut && read.base !== null ? html`<sds-badge label=${read.base} tone="neutral"></sds-badge> ` : nothing
-            }<span
-                    class=${commit.own ? 'branchery-subject' : 'branchery-subject branchery-subject--base'}><sds-link
-                    href=${href(commit.sha)}
-                    label=${commit.subject}></sds-link></span>`;
-
-            return {
-                cells: [
-                    node(at === 0 ? 'current' : ''),
-                    // Where the branch stands, set like the line above it: what is bold is
-                    // what is current, and everything behind it reads as the history it is.
-                    at === 0 ? html`<strong>${said}</strong>` : said,
-                    formatWhen(commit.when, state.language),
-                    commit.author,
-                    commit.url === null
-                        ? html`<code class="sds-mono">${commit.sha}</code>`
-                        : html`<sds-link external href=${commit.url} label=${commit.sha}></sds-link>`,
-                ],
-            };
-        })}></sds-table>`;
-}
-
-/** One node on the rail: where the reader is, an entry that is open, or neither. */
-export function node(mark: 'current' | 'open' | ''): TemplateResult {
-    return html`<span class="sds-graph${mark === '' ? '' : ` sds-graph--${mark}`}"></span>`;
+    return commit.own ? 'accent' : 'neutral';
 }
 
 /**
  * A log is as long as a project is old, so what is behind the last row is asked
- * for rather than sent, and only by somebody who read to the bottom. A read that
- * failed is said here rather than in place of the list: the commits already on
- * the page are still true.
+ * for by somebody who read to the bottom. A read that failed is said here rather
+ * than in place of the list: the commits already on the page are still true.
  */
-export function olderCommits(
-    read: Commits,
-    trouble: string,
-    reading: boolean,
-    more: () => void,
-): TemplateResult | typeof nothing {
-    if (!read.more && trouble === '') {
-        return nothing;
-    }
-
-    return html`
-        <p class="branchery-changes__more">
-            ${
-                trouble === ''
-                    ? nothing
-                    : html`<sds-note tone="warn" body=${`${t('detail.commitsFailed')} ${trouble}`}></sds-note>`
-            }
-            ${
-                !read.more
-                    ? nothing
-                    : reading
-                      ? // Two templates and not one button whose word changes: a label
-                        // written over after the component drew it is not read again.
-                        saying(
-                            t('detail.loading'),
-                            html`<sds-button variant="ghost" disabled>${t('detail.loading')}</sds-button>`,
-                        )
-                      : saying(
-                            t('detail.olderCommits'),
-                            html`<sds-button variant="ghost" @click=${more}>${t('detail.olderCommits')}</sds-button>`,
-                        )
-            }
-        </p>`;
+function olderCommits(read: Commits, why: string, reading: boolean, more: () => void): TemplateResult {
+    return html`${why === '' ? nothing : said(`${t('detail.commitsFailed')} ${why}`)}${
+        read.more
+            ? html`<bk-cluster
+                  ><bk-button variant="ghost" ?loading=${reading} @click=${more}
+                      >${t('detail.olderCommits')}</bk-button
+                  ></bk-cluster
+              >`
+            : nothing
+    }`;
 }
 
 /**
@@ -149,8 +107,11 @@ export interface CommitLog {
      * on the page.
      */
     trouble(name: string): string;
-    /** The shape it will have, or the rows and the way further back. */
-    body(name: string, href: (sha: string) => string): TemplateResult;
+    /**
+     * The shape it will have, or the commits and the way further back. `first` is
+     * what stands over them on the same line: what is not a commit yet.
+     */
+    body(name: string, href: (sha: string) => string, first?: unknown): TemplateResult;
     /** The subject was worked on, so what was read about it is no longer true. */
     forget(name: string): void;
 }
@@ -209,13 +170,13 @@ export function commitLog(
             held.name === name && held.commits === null && held.trouble !== ''
                 ? `${t('detail.commitsFailed')} ${held.trouble}`
                 : '',
-        body(name, href) {
+        body(name, href, first = nothing) {
             const read = held.name === name ? held.commits : null;
             if (read === null) {
                 return waitingCommits();
             }
 
-            return html`${commitTable(read, href)}
+            return html`${commitLine(read, href, first)}
                 ${olderCommits(read, held.trouble, held.reading, () => void page(name, read.commits.length))}`;
         },
         forget(name) {

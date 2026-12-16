@@ -1,23 +1,25 @@
 /** Overview of all worktrees of the project. */
 
-import { api } from '../api.js';
+import { isModalOpen } from '@bk2k/ui/modal.js';
 import { html, nothing, type TemplateResult } from 'lit';
-import { buildButton, buildWayOut, formatWhen, maybe, repositoryName, saying } from '../dom.js';
-import { busyWith, reportError, setError, state, t } from '../state.js';
-import { pendingCreations } from '../rules/pending.js';
-import type { DropdownChosen, Row, SdsDropdown } from '@typo3/soul-frontend';
-import { found, matching, matchingBranches } from '../rules/filter.js';
-import { byBase } from '../rules/lineage.js';
+import { api } from '../api.js';
+import { repositoryName } from '../dom.js';
 import { keep, recall } from '../kept.js';
-import type { Branch, JobHandlers, Worktree } from '../types.js';
 import { go } from '../router.js';
-import { openCreate } from './create.js';
+import { found, matching, matchingBranches } from '../rules/filter.js';
 import { finished } from '../rules/finished.js';
-import { bar } from './waiting.js';
+import { byBase } from '../rules/lineage.js';
+import { heading, listing, type ListState } from '../rules/listing.js';
+import { pendingCreations } from '../rules/pending.js';
+import { type Standing, standing, STANDINGS } from '../rules/standing.js';
+import { reportError, setError, state, t } from '../state.js';
+import type { JobHandlers, Worktree } from '../types.js';
+import { lastError, section, valueOf, wayOut } from './controls.js';
+import { openCreate } from './create.js';
+import { branchRow, checkout, making, row } from './rows.js';
 import { openTidy } from './tidy.js';
 import { View } from './view.js';
-import { aboutBranch, checkout, making, row } from './rows.js';
-import { heading, listing, type ListState } from '../rules/listing.js';
+import { bar } from './waiting.js';
 
 export type OverviewHandlers = JobHandlers;
 
@@ -46,6 +48,9 @@ export class OverviewView extends View {
 
     private needle = '';
 
+    /** Which of them, by where they stand -- beside what was typed, and both at once. */
+    private asked: Standing = 'all';
+
     private allBranches = false;
 
     override willUpdate(): void {
@@ -70,7 +75,7 @@ export class OverviewView extends View {
             total: state.worktrees.length,
             shown,
             pending,
-            filtered: this.needle.trim() !== '',
+            filtered: this.needle.trim() !== '' || this.asked !== 'all',
         };
     }
 
@@ -78,78 +83,98 @@ export class OverviewView extends View {
         const all = entries();
         // Under the branch they were cut from -- what a graph does with lanes, and
         // what a table can do with order.
-        const shown = byBase(matching(state.worktrees, this.needle), state.project?.branch ?? state.branch);
+        const shown = byBase(
+            standing(matching(state.worktrees, this.needle), this.asked),
+            state.project?.branch ?? state.branch,
+        );
 
-        return html`
-      <div class="sds-bands">
-        <section class="sds-band">
-            ${state.error === '' ? nothing : html`<sds-note tone="error" body=${state.error}></sds-note>`}
-            ${unfinishedNote(all)}
-            ${this.tidyNote(all)}
-            <div class="sds-row branchery-project">
-                <h2 class="branchery-project__name">${
-                    nameless() ? bar(0, 'branchery-waiting__title') : whichProject()
-                }</h2>
-                ${
-                    /* A press and not the title: a heading that is also a door is read as
-                      one thing and pressed as another. */
-                    state.repository === null
-                        ? nothing
-                        : html`<span class="sds-row sds-row__end">${buildWayOut(
-                              state.repository,
-                              t('detail.repository'),
-                          )}</span>`
-                }
-            </div>
-            ${checkout()}
-        </section>
-        <section class="sds-band sds-band--quiet">
-            <div class="branchery-section-head">
-                ${all.length + state.branches.length >= FILTER_FROM ? this.field() : nothing}
-                <div class="branchery-section-actions">${this.actions()}</div>
-            </div>
-            ${this.listHead(all, shown.length)}
-            ${this.list(all, shown)}
-        </section>
-        ${this.freeBranches()}
-      </div>`;
+        return html`<bk-grid cols="1">
+            ${lastError()}
+            <bk-page-header>
+                <span slot="heading">${nameless() ? bar() : whichProject()}</span>
+                ${state.repository === null ? nothing : wayOut(state.repository, t('detail.repository'), 'actions')}
+                ${this.fetching()}
+                <bk-button
+                    slot="actions"
+                    id="create"
+                    variant="solid"
+                    tone="accent"
+                    icon="add"
+                    @click=${() => openCreate(this.handlers)}
+                    >${t('nav.newWorktree')}</bk-button
+                >
+            </bk-page-header>
+            ${checkout()} ${this.worktrees(all, shown)} ${this.freeBranches()}
+        </bk-grid>`;
+    }
+
+    private worktrees(all: Worktree[], shown: Worktree[]): TemplateResult | typeof nothing {
+        const said = heading(this.listState(all, shown.length, 0));
+
+        return said === null
+            ? nothing
+            : section(
+                  t(said.key, said.params),
+                  html`${all.length + state.branches.length >= FILTER_FROM ? this.narrowing() : nothing}
+                  ${this.tidyNote(all)} ${this.list(all, shown)}`,
+              );
     }
 
     /**
-     * Over the list and not in it: it is about the list as a whole, and a row
-     * suggesting its own removal is an offer where the reader is scanning for
-     * something else.
+     * Over the list and not in it: a row suggesting its own removal is an offer
+     * where the reader is scanning for something else.
      */
     private tidyNote(all: Worktree[]): TemplateResult | typeof nothing {
         const done = finished(all);
-        if (done.length === 0 || state.loading) {
+        if (done.length === 0 || state.loading || (this.asked !== 'all' && this.asked !== 'finished')) {
             return nothing;
         }
 
-        // It names them: "one worktree looks finished" over a list of thirteen
-        // sends the reader looking for which.
-        return html`
-        <sds-note tone="info"
-                  body=${t('tidy.note', { count: done.length, names: named(done) })}
-                  action=${t('tidy.open')}
-                  @sds-note-action=${() => openTidy(all, this.handlers)}></sds-note>`;
+        return html`<bk-alert tone="info" variant="soft"
+            >${t('tidy.note', { count: done.length, names: named(done) })}<bk-button
+                slot="actions"
+                size="sm"
+                @click=${() => openTidy(all, this.handlers)}
+                >${t('tidy.open')}</bk-button
+            ></bk-alert
+        >`;
     }
 
-    /** Its shortcut is written into it: one nobody is told about is one nobody uses. */
-    private field(): TemplateResult {
-        // The element states one value, its placeholder until somebody types.
-        // Drawn again on every keystroke, so the prompt comes back when it empties.
-        return html`
-        <sds-field
-            class="branchery-filter"
-            field-id="filter"
-            icon="actions-search"
-            suffix="/"
-            label=${t('overview.filter')}
-            value=${this.needle === '' ? t('overview.filterPlaceholder') : this.needle}
-            ?filled=${this.needle !== ''}
-            @sds-input=${(event: CustomEvent<string>) => this.narrow(event.detail)}
-            @keydown=${(event: KeyboardEvent) => this.leaveOrOpen(event)}></sds-field>`;
+    /** What was typed and where they stand, which narrow the same list together. */
+    private narrowing(): TemplateResult {
+        return html`<bk-bar>
+            <bk-input-text
+                id="filter"
+                type="search"
+                icon="search"
+                shortcut="/"
+                clearable
+                aria-label=${t('overview.filter')}
+                placeholder=${t('overview.filterPlaceholder')}
+                .value=${this.needle}
+                @input=${(event: Event) => this.narrow(valueOf(event))}
+                @change=${(event: Event) => this.narrow(valueOf(event))}
+                @keydown=${(event: KeyboardEvent) => this.leaveOrOpen(event)}
+            ></bk-input-text>
+            <bk-segmented
+                slot="end"
+                wrap
+                aria-label=${t('standing.label')}
+                value=${this.asked}
+                @change=${(event: Event) => {
+                    this.asked = valueOf(event) as Standing;
+                    this.requestUpdate();
+                }}
+                >${STANDINGS.map(
+                    (asked) =>
+                        html`<bk-segmented-item
+                            value=${asked}
+                            count=${standing(state.worktrees, asked).length}
+                            >${t(`standing.${asked}`)}</bk-segmented-item
+                        >`,
+                )}</bk-segmented
+            >
+        </bk-bar>`;
     }
 
     private narrow(value: string): void {
@@ -159,16 +184,13 @@ export class OverviewView extends View {
 
     private leaveOrOpen(event: KeyboardEvent): void {
         if (event.key === 'Escape') {
-            if (event.target instanceof HTMLElement) {
-                event.target.blur();
-            }
+            (event.currentTarget as HTMLElement).blur();
             this.narrow('');
 
             return;
         }
 
-        // Type a few letters, press return, be there -- without taking a hand off
-        // the keyboard to point at the one row that is left.
+        // Type a few letters, press return, be there.
         if (event.key === 'Enter') {
             // The project's own checkout only where the list has nothing: it stands
             // over the field rather than in what it narrows.
@@ -182,40 +204,6 @@ export class OverviewView extends View {
         }
     }
 
-    /**
-     * Kept from one draw to the next: an element built anew on every draw is one
-     * the renderer swaps out, so the dropdown closed under the pointer and the
-     * button lost its focus every time the poll redrew the page.
-     */
-    private controls: { key: string; nodes: HTMLElement[] } | null = null;
-
-    private actions(): HTMLElement[] {
-        const key = JSON.stringify([state.remotes, state.language]);
-        if (this.controls?.key !== key) {
-            const fetching = this.buildFetch();
-            this.controls = { key, nodes: [...(fetching === null ? [] : [fetching]), this.creating()] };
-        }
-
-        return this.controls.nodes;
-    }
-
-    private creating(): HTMLElement {
-        const button = buildButton(t('nav.newWorktree'), 'primary', () => openCreate(this.handlers));
-        // The shortcut is written where the thing itself is, not in a legend.
-        button.title = `${t('nav.newWorktree')} (n)`;
-
-        return button;
-    }
-
-    /**
-     * Four columns, and only one of them is prose. A worktree's name says what its
-     * database and its address are, so columns for those were the name written
-     * three times while the one column with something to say wrapped to four lines.
-     *
-     * Soul's table and not a grid of ours: the price is that the name is the link
-     * rather than the whole row, the head does not stick, and a narrow window
-     * scrolls rather than folding rows into cards. This is read on a desk.
-     */
     private list(all: Worktree[], shown: Worktree[]): TemplateResult | typeof nothing {
         // A worktree on its way has no directory and so no row; its operation
         // stands in for it, so the list never says "none" while one is being made.
@@ -228,45 +216,61 @@ export class OverviewView extends View {
         if (said.shown === 'nothing') {
             return nothing;
         }
-        if (said.shown === 'empty') {
-            return html`<p class="branchery-list__empty">${t(
-                said.because === 'noMatch' ? 'overview.noMatch' : 'table.empty',
-            )}</p>`;
-        }
         const waiting = said.shown === 'waiting';
+        const noMatch = said.shown === 'empty' && said.because === 'noMatch';
 
         // What is being made stands first: a row at the end of a long list is one
         // nobody sees arrive.
-        return html`
-        <sds-table
-            ?loading=${waiting}
-            loading-rows=${rowsToExpect()}
-            .columns=${[
-                { head: t('table.worktree'), cls: 'sds-td-name' },
-                { head: t('table.outstanding'), cls: 'sds-td-meta', align: 'end', fit: true },
-                { head: t('table.php'), fit: true },
-                { head: '', cls: 'sds-td-into' },
-            ]}
-            .rows=${waiting ? [] : [...pending.map(making), ...shown.map(row)]}></sds-table>`;
+        return html`<bk-table
+            surface
+            hover-rows
+            responsive="cards"
+            class="branchery-worktrees"
+            label=${t('nav.worktrees')}
+            ?busy=${waiting}
+            skeleton-rows=${rowsToExpect()}
+        >
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col" data-card="title">${t('table.worktree')}</th>
+                        <th scope="col">${t('table.outstanding')}</th>
+                        <th scope="col" data-card="hidden">${t('table.php')}</th>
+                        <th scope="col" data-card="meta"><bk-visually-hidden>${t('detail.actions')}</bk-visually-hidden></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    ${
+                        said.shown === 'rows'
+                            ? html`${pending.map(making)}${shown.map((worktree) => row(worktree, this.handlers))}`
+                            : nothing
+                    }
+                </tbody>
+            </table>
+            <bk-empty-state
+                slot="empty"
+                icon=${noMatch ? 'search-off' : 'account-tree'}
+                heading=${t(noMatch ? 'overview.noMatch' : 'table.empty')}
+                >${
+                    noMatch
+                        ? html`<bk-button slot="actions" @click=${() => this.showAll()}>${t('overview.showAll')}</bk-button>`
+                        : html`<bk-button slot="actions" icon="add" @click=${() => openCreate(this.handlers)}
+                          >${t('nav.newWorktree')}</bk-button
+                      >`
+                }</bk-empty-state
+            >
+        </bk-table>`;
+    }
+
+    private showAll(): void {
+        this.asked = 'all';
+        this.narrow('');
     }
 
     /**
-     * Said once, over the rows it counts. While the list is narrowed the question
-     * is how much of it is left to see; where there is nothing to count it is named
-     * rather than counted, "0 worktrees" over "No worktree yet" being the same
-     * sentence twice.
-     */
-    private listHead(all: Worktree[], shown: number): TemplateResult | typeof nothing {
-        const said = heading(this.listState(all, shown, 0));
-
-        // Only this list: the branches have a heading of their own.
-        return said === null ? nothing : html`<h2 class="sds-h3">${t(said.key, said.params)}</h2>`;
-    }
-
-    /**
-     * The freshest first, which is the order git was asked in. Only what the filter
-     * leaves standing, and nothing where it leaves none: a section that stayed
-     * whole under a search would answer a question nobody asked.
+     * The freshest first, which is the order git was asked in. Nothing where the
+     * filter leaves none: a section that stayed whole under a search would answer
+     * a question nobody asked.
      */
     private freeBranches(): TemplateResult | typeof nothing {
         if (state.loading || state.branches.length === 0) {
@@ -278,93 +282,67 @@ export class OverviewView extends View {
         }
         const rest = matched.length - BRANCHES_SHOWN;
         const shown = this.allBranches || rest <= 0 ? matched : matched.slice(0, BRANCHES_SHOWN);
+        const create = (name: string): void => openCreate(this.handlers, name);
 
-        return html`
-        <section class="sds-band branchery-branches">
-            <h2 class="sds-h3">${
-                this.needle.trim() === ''
-                    ? t('overview.branches', { count: state.branches.length })
-                    : t('overview.branchesMatching', { shown: matched.length, total: state.branches.length })
-            }</h2>
-            <sds-table
-                .columns=${[
-                    { head: t('table.branch'), cls: 'sds-td-name' },
-                    { head: t('table.when'), cls: 'sds-td-meta', fit: true },
-                    { head: '', cls: 'sds-td-into' },
-                ]}
-                .rows=${shown.map((branch) => this.branchRow(branch))}></sds-table>
-            ${
-                this.allBranches || rest <= 0
-                    ? nothing
-                    : html`
-                <p class="branchery-branches__more">
-                    ${saying(
-                        t('overview.showAllBranches', { count: rest }),
-                        html`<sds-button variant="ghost" @click=${() => {
-                            this.allBranches = true;
-                            this.requestUpdate();
-                        }}
-                        >${t('overview.showAllBranches', { count: rest })}</sds-button>`,
-                    )}
-                </p>`
-            }
-        </section>`;
+        return section(
+            this.needle.trim() === ''
+                ? t('overview.branches', { count: state.branches.length })
+                : t('overview.branchesMatching', { shown: matched.length, total: state.branches.length }),
+            html`<bk-table surface hover-rows responsive="cards" class="branchery-branches" label=${t('palette.branches')}>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th scope="col" data-card="title">${t('table.branch')}</th>
+                                <th scope="col">${t('table.when')}</th>
+                                <th scope="col" data-card="meta"><bk-visually-hidden>${t('detail.actions')}</bk-visually-hidden></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            ${shown.map((branch) => branchRow(branch, create))}
+                        </tbody>
+                    </table>
+                </bk-table>
+                ${
+                    this.allBranches || rest <= 0
+                        ? nothing
+                        : html`<bk-cluster
+                              ><bk-button
+                                  variant="ghost"
+                                  @click=${() => {
+                                      this.allBranches = true;
+                                      this.requestUpdate();
+                                  }}
+                                  >${t('overview.showAllBranches', { count: rest })}</bk-button
+                              ></bk-cluster
+                          >`
+                }`,
+        );
     }
 
     /**
-     * The press at the end opens the wizard rather than creating anything, a row
-     * being no place to answer what the worktree is called and what happens to its
-     * database.
+     * Only where there is something to fetch from -- a button that can only fail
+     * is worse than none. With one remote the button names it.
      */
-    private branchRow(branch: Branch): Row {
-        return {
-            cells: [
-                {
-                    value: html`<a class="branchery-list__title"
-                               href="#/b/${encodeURIComponent(branch.name)}">${branch.name}</a>`,
-                    note: aboutBranch(branch),
-                },
-                formatWhen(branch.when, state.language),
-                html`${saying(
-                    t('nav.newWorktree'),
-                    html`<sds-button variant="ghost" size="sm"
-                             title=${t('table.worktreeOf', { branch: branch.name })}
-                             @click=${() => openCreate(this.handlers, branch.name)}
-                    >${t('nav.newWorktree')}</sds-button>`,
-                )}`,
-            ],
-        };
-    }
-
-    /**
-     * Only where there is something to fetch from -- a button that can only fail is
-     * worse than none. With one remote the button names it.
-     */
-    private buildFetch(): HTMLElement | null {
+    private fetching(): TemplateResult | typeof nothing {
         const remotes = state.remotes;
         const first = remotes[0];
         if (first === undefined) {
-            return null;
+            return nothing;
         }
-
         if (remotes.length === 1) {
-            return buildButton(t('nav.fetch', { remote: first }), 'ghost', () => void this.startFetch(first));
+            return html`<bk-button slot="actions" icon="sync" @click=${() => void this.startFetch(first)}
+                >${t('nav.fetch', { remote: first })}</bk-button
+            >`;
         }
 
-        const dropdown = document.createElement('sds-dropdown') as SdsDropdown;
-        dropdown.label = t('nav.fetchFrom');
-        dropdown.variant = 'ghost';
-        // So the list opens back over the row instead of out of the page.
-        dropdown.align = 'end';
-        dropdown.choices = remotes.map((remote) => ({ label: remote }));
-        dropdown.addEventListener('sds-dropdown-choose', (event) => {
-            const remote = remotes[(event as CustomEvent<DropdownChosen>).detail.index];
-            if (remote !== undefined) {
-                void this.startFetch(remote);
-            }
-        });
-
-        return dropdown;
+        return html`<bk-menu
+            slot="actions"
+            placement="bottom-end"
+            @select=${(event: Event) => void this.startFetch((event as CustomEvent<{ value: string }>).detail.value)}
+        >
+            <bk-button slot="trigger" icon="sync" icon-end="chevron-down">${t('nav.fetchFrom')}</bk-button>
+            ${remotes.map((remote) => html`<bk-menu-item value=${remote}>${remote}</bk-menu-item>`)}
+        </bk-menu>`;
     }
 
     private async startFetch(remote: string): Promise<void> {
@@ -378,41 +356,23 @@ export class OverviewView extends View {
     }
 
     /**
-     * "/" to look for a worktree, "n" to make one. Ignored wherever a key already
-     * means something else -- in a field, in the dialog, and under any modifier.
-     *
-     * Bound to the instance, so the same function is the one taken off the window
-     * when this page is left -- and heard only while it is on screen, which is
-     * what the page being an element is worth here.
+     * "n" to make one; the field carries its own "/". Ignored wherever a key
+     * already means something else, which is asked of the innermost element: the
+     * field of a control stands in its shadow root.
      */
     private readonly reachedByKey = (event: KeyboardEvent): void => {
-        if (event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) {
+        if (event.key !== 'n' || event.altKey || event.ctrlKey || event.metaKey || event.defaultPrevented) {
             return;
         }
-        // Asked of an Element and not of whatever the event came from: with
-        // nothing focused it is the document, which answers no such question and
-        // threw, leaving both keys doing nothing.
-        const target = event.target;
-        if (target instanceof Element && target.closest('input, textarea, select, [contenteditable], dialog[open]')) {
+        const target = event.composedPath()[0];
+        if (
+            isModalOpen() ||
+            (target instanceof Element && target.closest('input, textarea, select, [contenteditable]') !== null)
+        ) {
             return;
         }
-
-        if (event.key === '/') {
-            const input = maybe<HTMLInputElement>('#filter');
-            if (input) {
-                event.preventDefault();
-                input.focus();
-                input.select();
-            }
-
-            return;
-        }
-
-        // Only where the page actually offers it.
-        if (event.key === 'n' && maybe('.branchery-section-actions') !== null) {
-            event.preventDefault();
-            openCreate(this.handlers);
-        }
+        event.preventDefault();
+        openCreate(this.handlers);
     };
 }
 
@@ -436,18 +396,6 @@ function whichProject(): string {
  */
 function nameless(): boolean {
     return state.loading && state.repository === null && state.projectName === '';
-}
-
-/** Before the offer to tidy up: what needs a hand comes before what could be let go. */
-function unfinishedNote(all: Worktree[]): TemplateResult | typeof nothing {
-    const stopped = all.filter((worktree) => worktree.incomplete && busyWith(worktree.name) === undefined);
-    if (stopped.length === 0 || state.loading) {
-        return nothing;
-    }
-
-    return html`
-        <sds-note tone="warn"
-                  body=${t('overview.unfinished', { count: stopped.length, names: named(stopped) })}></sds-note>`;
 }
 
 function named(worktrees: Worktree[]): string {

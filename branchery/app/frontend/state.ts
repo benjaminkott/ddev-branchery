@@ -44,13 +44,6 @@ export async function setLanguage(language: string): Promise<void> {
     state.language = language;
     document.documentElement.lang = language;
     keep(LANGUAGE_KEY, language);
-
-    document.querySelectorAll<HTMLElement>('[data-i18n]').forEach((element) => {
-        const key = element.dataset['i18n'];
-        if (key) {
-            element.textContent = t(key);
-        }
-    });
 }
 
 /**
@@ -225,17 +218,4 @@ export function operationName(command: string): string {
 /** What a row says about an operation that has not said which step it is on. */
 export function doingWord(command: string): string {
     return t(doingKey(command));
-}
-
-/**
- * The step list draws them as a mark and a colour, which reaches nobody who is
- * listening; these are the same three facts in words. Here rather than in the
- * component, which would then have to know the reader's language.
- */
-export function stateWords(): Record<'running' | 'done' | 'failed', string> {
-    return {
-        running: t('step.state.running'),
-        done: t('step.state.done'),
-        failed: t('step.state.failed'),
-    };
 }

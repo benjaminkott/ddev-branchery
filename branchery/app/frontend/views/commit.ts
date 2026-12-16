@@ -12,14 +12,14 @@
 
 import { html, nothing, type TemplateResult } from 'lit';
 import { api } from '../api.js';
-import { buildWayOut, formatWhen } from '../dom.js';
 import { reader } from '../rules/reading.js';
 import { errorSentence, state, t } from '../state.js';
 import { aside, readInto } from '../rules/aside.js';
-import type { ChangeDiff, CommitDetail } from '../types.js';
+import type { CommitDetail } from '../types.js';
 import { backTo } from './back.js';
 import { waiting } from './waiting.js';
-import { fileList, keepDiff, type Shown, toggleFile } from './files.js';
+import { ago, card, chip, trouble as said, wayOut } from './controls.js';
+import { type Diffs, fileList } from './files.js';
 import { View } from './view.js';
 
 /**
@@ -47,7 +47,7 @@ export class CommitView extends View {
     private readonly read = aside<CommitDetail>();
 
     /** The change in each file the reader opened, and whether the rest are shown. */
-    private diffs = new Map<string, Shown<ChangeDiff>>();
+    private diffs: Diffs = new Map();
 
     private all = false;
 
@@ -76,76 +76,62 @@ export class CommitView extends View {
         const of = this.of;
         const commit = this.read.of(keyOf(of, this.sha));
 
-        return html`
-      <div class="sds-bands">
-        <section class="sds-band">
+        const trouble = this.read.trouble(keyOf(of, this.sha));
+
+        return html`<bk-grid cols="1">
+            <bk-page-header>
+                ${
+                    this.branch === ''
+                        ? backTo(this.name, `#/w/${encodeURIComponent(this.name)}`)
+                        : backTo(this.branch, `#/b/${encodeURIComponent(this.branch)}`)
+                }
+                ${commit === null ? html`<span slot="heading">${this.sha}</span>` : head(commit)}
+            </bk-page-header>
             ${
-                this.branch === ''
-                    ? backTo(this.name, `#/w/${encodeURIComponent(this.name)}`)
-                    : backTo(this.branch, `#/b/${encodeURIComponent(this.branch)}`)
+                commit !== null
+                    ? this.page(of, commit)
+                    : trouble === ''
+                      ? waiting()
+                      : said(`${t('detail.commitFailed')} ${trouble}`)
             }
-            ${commit === null ? this.beforeTheAnswer(of, this.sha) : head(of, commit, this.branch)}
-        </section>
-        ${commit === null ? nothing : this.touched(of, commit)}
-      </div>`;
+        </bk-grid>`;
     }
 
-    /**
-     * A sha that this checkout does not carry is the ordinary way this page is
-     * wrong, so what is said is what the container said, under the hash asked about.
-     */
-    private beforeTheAnswer(of: string, sha: string): TemplateResult {
-        const trouble = this.read.trouble(keyOf(of, sha));
-
-        // The hash under the way back either way: it is in the address, so it is
-        // true before anything is read, and it is the title the page keeps once the
-        // subject arrives beside it.
-        return html`
-        <h1 class="sds-h2"><span class="sds-mono">${sha}</span></h1>
-        ${
-            trouble === ''
-                ? waiting()
-                : html`<sds-note tone="warn" body=${`${t('detail.commitFailed')} ${trouble}`}></sds-note>`
-        }`;
+    private page(of: string, commit: CommitDetail): TemplateResult {
+        return html`<bk-grid ratio="3:2" align="start">
+            <bk-grid cols="1">
+                ${
+                    commit.body === ''
+                        ? nothing
+                        : html`<bk-card
+                              ><bk-text class="branchery-message" mono variant="small" overflow="pre"
+                                  >${commit.body}</bk-text
+                              ></bk-card
+                          >`
+                }
+                ${this.touched(of, commit)}
+            </bk-grid>
+            ${about(of, commit, this.branch)}
+        </bk-grid>`;
     }
 
-    /**
-     * A merge has nothing here, which is git's own answer to what a merge changed.
-     * Said in a sentence rather than left as an empty list, which under a heading
-     * reads as an answer that failed to arrive.
-     */
+    /** A merge has nothing here, which is git's own answer to what a merge changed. */
     private touched(of: string, commit: CommitDetail): TemplateResult {
-        return html`
-        <section class="sds-band sds-band--quiet">
-            ${
-                /* A heading counting to nothing says nothing: where a merge changed no
-                  file, the noun stands alone and the sentence under it says why. */ ''
-            }
-            <h2 class="sds-h3">${
-                commit.files.length === 0
-                    ? t('detail.touchedNothingHeading')
-                    : t('detail.touched', { count: commit.files.length })
-            }</h2>
-            ${
-                commit.files.length === 0
-                    ? html`<p class="branchery-list__quiet">${t('detail.touchedNothing')}</p>`
-                    : fileList({
-                          files: commit.files,
-                          diffs: this.diffs,
-                          press: (path) => this.toggleDiff(of, commit.sha, path),
-                          all: this.all,
-                          showAll: () => {
-                              this.all = true;
-                              this.requestUpdate();
-                          },
-                      })
-            }
-        </section>`;
-    }
-
-    private toggleDiff(of: string, sha: string, path: string): void {
-        toggleFile(this.diffs, path, () => void this.readDiff(of, sha, path));
-        this.requestUpdate();
+        return commit.files.length === 0
+            ? card(t('detail.touchedNothingHeading'), html`<bk-text muted>${t('detail.touchedNothing')}</bk-text>`)
+            : card(
+                  t('detail.touched', { count: commit.files.length }),
+                  fileList({
+                      files: commit.files,
+                      diffs: this.diffs,
+                      ask: (path) => void this.readDiff(of, commit.sha, path),
+                      all: this.all,
+                      showAll: () => {
+                          this.all = true;
+                          this.requestUpdate();
+                      },
+                  }),
+              );
     }
 
     /** Whether an answer about a commit is still wanted: this one, still on the page. */
@@ -158,65 +144,59 @@ export class CommitView extends View {
     }
 
     private async readDiff(of: string, sha: string, path: string): Promise<void> {
+        // Emptied first, so a change asked for again says it is being read.
+        this.diffs.set(path, { read: null, trouble: '' });
+        this.requestUpdate();
         await this.reading(
             () => api.commitDiff(of, sha, path),
-            // The file has to be open still, and not only the commit: what was asked
-            // for is the change in one row of a list the reader closed.
-            () => this.stillReading(of, sha) && this.diffs.has(path),
-            (diff, trouble) => keepDiff(this.diffs, path, diff, trouble),
+            () => this.stillReading(of, sha),
+            (read, trouble) => this.diffs.set(path, { read, trouble }),
         );
     }
 }
 
 customElements.define('branchery-commit', CommitView);
 
+function head(commit: CommitDetail): TemplateResult {
+    return html`<span slot="heading">${commit.subject}</span>
+        ${commit.pushed ? nothing : chip(t('detail.notPushed'), 'warning', 'badges')}
+        <bk-text slot="meta" variant="small" muted>${commit.author} · ${ago(commit.when)}</bk-text>
+        ${commit.url === null ? nothing : wayOut(commit.url, t('detail.commitAtForge'), 'actions')}`;
+}
+
 /**
- * The message is set as it stands, line breaks and all: a commit message is
- * written to be read at a fixed width, and a body reflowed into a paragraph
- * turns a list of three points into one sentence with dashes in it.
+ * The whole hash and not the short one: what is taken from here is pasted after
+ * "git show" or into a forge's search, and how far this repository abbreviates
+ * is not how far the next one does. A parent is read where this one was.
  */
-function head(of: string, commit: CommitDetail, branch: string): TemplateResult {
-    return html`
-        <div class="sds-row">
-            <h1 class="sds-h2">
-                ${commit.subject}
-                ${commit.pushed ? nothing : html`<sds-badge label=${t('detail.notPushed')} tone="warn"></sds-badge>`}
-            </h1>
-            <span class="sds-row sds-row__end">
-                ${commit.url === null ? nothing : html`${buildWayOut(commit.url, t('detail.commitAtForge'))}`}
-            </span>
-        </div>
-        <dl class="sds-facts">
-            <dt>${t('table.author')}</dt>
-            <dd>${commit.author}</dd>
-            <dt>${t('table.when')}</dt>
-            <dd>${formatWhen(commit.when, state.language)}</dd>
-            <dt>${t('table.commit')}</dt>
-            ${
-                /* The whole hash and not the short one: what is taken from here is
-                  pasted after "git show" or into a forge's search, and how far this
-                  repository abbreviates is not how far the next one does. */ ''
-            }
-            <dd><sds-copy value=${commit.id} label=${t('table.commit')}></sds-copy></dd>
+function about(of: string, commit: CommitDetail, branch: string): TemplateResult {
+    const at = branch === '' ? `#/w/${encodeURIComponent(of)}` : `#/b/${encodeURIComponent(branch)}`;
+
+    return html`<bk-card heading=${t('table.commit')} level="2">
+        <bk-facts layout="rows">
+            <bk-facts-item label=${t('detail.hash')}
+                ><bk-text mono variant="small" overflow="ellipsis">${commit.id}</bk-text
+                ><bk-button-copy
+                    slot="actions"
+                    size="sm"
+                    value=${commit.id}
+                    label=${t('action.copyOf', { label: t('detail.hash') })}
+                ></bk-button-copy
+            ></bk-facts-item>
             ${
                 commit.parents.length === 0
                     ? nothing
-                    : html`
-                <dt>${t('detail.parents')}</dt>
-                ${
-                    /* The commit before it is read where this one was read: following a
-                      parent out of a branch into the project's own page would be a way
-                      out nobody asked for. */ ''
-                }
-                <dd>${commit.parents.map(
-                    (parent, at) => html`${at === 0 ? nothing : ' \u00b7 '}<sds-link
-                    href=${
-                        branch === ''
-                            ? `#/w/${encodeURIComponent(of)}/c/${parent}`
-                            : `#/b/${encodeURIComponent(branch)}/c/${parent}`
-                    } label=${parent}></sds-link>`,
-                )}</dd>`
+                    : html`<bk-facts-item label=${t('detail.parents')}
+                          ><bk-cluster
+                              >${commit.parents.map(
+                                  (parent) =>
+                                      html`<bk-link href=${`${at}/c/${parent}`}
+                                          ><bk-text mono variant="small">${parent}</bk-text></bk-link
+                                      >`,
+                              )}</bk-cluster
+                          ></bk-facts-item
+                      >`
             }
-        </dl>
-        ${commit.body === '' ? nothing : html`<pre class="branchery-message">${commit.body}</pre>`}`;
+        </bk-facts>
+    </bk-card>`;
 }

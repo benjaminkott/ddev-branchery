@@ -13,15 +13,16 @@
  */
 
 import { html, type TemplateResult } from 'lit';
-import { formatDuration, formatWhen, runSteps } from '../dom.js';
+import { formatDuration, formatWhen } from '../dom.js';
 import { gather, unread } from '../rules/journal.js';
-import { errorSentence, operationName, state, stateWords, t } from '../state.js';
+import { errorSentence, operationName, state, t } from '../state.js';
 import { whyItStopped } from '../rules/verdict.js';
 import { aside, readInto } from '../rules/aside.js';
 import type { Reading } from '../rules/reading.js';
-import type { Job, JobSummary } from '../types.js';
+import type { Job, JobStepDetail, JobSummary } from '../types.js';
+import { trouble as said } from './controls.js';
+import { stepList, taskState } from './steps.js';
 import { waiting } from './waiting.js';
-import type { RunStep } from '@typo3/soul-frontend';
 
 /** Where a failed operation stopped: the step, and the line the console marked. */
 export interface Stopped {
@@ -32,7 +33,7 @@ export interface Stopped {
 
 /** One entry as it stands once its log has been asked for. */
 interface Opened {
-    steps: RunStep[];
+    steps: JobStepDetail[];
     trouble: string;
     settled: boolean;
     stopped: Stopped | null;
@@ -96,7 +97,7 @@ export function pastOf(
             opened.set(id, {
                 // An operation that is over is read once and in full, so nothing is
                 // gathered here -- the rule is the same one either way.
-                steps: runSteps(gather(unread, job).steps),
+                steps: gather(unread, job).steps,
                 trouble: gone ? t('detail.noLog') : '',
                 settled: true,
                 stopped: stoppedAt(job),
@@ -116,32 +117,23 @@ export function pastOf(
 
     /** Opening an entry is what asks for its log. */
     function open(event: Event, id: string): void {
-        const pressed = event.target;
-        if (!(pressed instanceof Element) || !pressed.closest('.sds-run__head') || opened.get(id)?.settled === true) {
-            return;
+        if ((event as ToggleEvent).newState === 'open' && opened.get(id)?.settled !== true) {
+            void readOf(id);
         }
-        void readOf(id);
     }
 
     function entry(job: JobSummary): TemplateResult {
         const known = opened.get(job.id);
 
-        // The same element the dialog draws a running operation with, closed. Its
-        // log is fetched on the press, which is why the press is heard here: the
-        // element keeps whether it stands open to itself.
-        //
-        // An operation whose log is gone says so in the same line, the head being
-        // the whole of a closed entry -- the alternative is a box onto nothing.
-        const when = `${formatWhen(job.started, state.language)} · ${formatDuration(job.elapsed)}`;
-
-        return html`
-        <sds-run
+        return html`<bk-tasks-item
+            state=${taskState(job.status)}
             heading=${operationName(job.command)}
-            verdict=${job.status}
-            note=${known !== undefined && known.trouble !== '' ? `${when} · ${known.trouble}` : when}
-            .stateWords=${stateWords()}
-            .steps=${known?.steps ?? []}
-            @click=${(event: Event) => open(event, job.id)}></sds-run>`;
+            description=${formatWhen(job.started, state.language)}
+            @toggle=${(event: Event) => open(event, job.id)}
+        >
+            <bk-text slot="end" variant="small" muted tabular>${formatDuration(job.elapsed)}</bk-text>
+            ${known === undefined ? waiting() : known.trouble === '' ? stepList(known.steps) : said(known.trouble)}
+        </bk-tasks-item>`;
     }
 
     return {
@@ -164,17 +156,17 @@ export function pastOf(
             if (trouble !== '') {
                 // Not "nothing has been done yet": that is a fact about the worktree, and
                 // this is a fact about the container.
-                return html`<sds-note tone="warn" body=${`${t('detail.historyFailed')} ${trouble}`}></sds-note>`;
+                return said(`${t('detail.historyFailed')} ${trouble}`);
             }
             const entries = past.of(name);
             if (entries === null) {
                 return waiting();
             }
             if (entries.length === 0) {
-                return html`<p class="branchery-list__quiet">${t('detail.noHistory')}</p>`;
+                return html`<bk-text muted>${t('detail.noHistory')}</bk-text>`;
             }
 
-            return html`<div class="branchery-history">${entries.map(entry)}</div>`;
+            return html`<bk-tasks divided label=${t('detail.history')}>${entries.map(entry)}</bk-tasks>`;
         },
         lastFailed: (name) => past.of(name)?.find((job) => job.status === 'failed') ?? null,
         stoppedIn: (id) => opened.get(id)?.stopped ?? null,

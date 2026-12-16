@@ -8,10 +8,16 @@ Working with worktrees
 
 The overview is the page Branchery opens on, and
 ``ddev branchery worktree:list`` prints the same list. Each row is one
-worktree: its name, the branch it is on and the commit that branch stands on,
-what is outstanding in it, its PHP version, and the way into its own page. Over
-the rows stands the project checkout with the same facts, and under them every
-branch that has no worktree yet.
+worktree: its name, the commit its branch stands on, what is outstanding in it
+and its PHP version. The branch is named where the name of the worktree does not
+say it already. The row leads to the page of the worktree, the icon at its end
+to its site, and the menu beside that holds what else can be opened, *Rebuild*
+and *Remove*. Over the rows stands the project checkout with the same facts, and
+under them every branch that has no worktree yet.
+
+The filter over the list leaves the worktrees that need a hand, the ones with
+open work or the ones that look finished. :kbd:`Ctrl+K`, or the magnifier at the
+top of any page, finds a worktree or a branch by its name.
 
 ..  _worktrees-marks:
 
@@ -33,13 +39,12 @@ A row carries a mark only where something about the worktree is remarkable.
     *branch gone*           the remote has deleted the branch; the worktree can probably go
     ======================= ==============================================================================
 
-The column beside the branch counts what is not settled: changes never
+The column *Outstanding* counts what is not settled: changes never
 committed, commits never pushed, and how far the branch is behind its remote. A
 quiet row says nothing there.
 
-Over the list, a note names the worktrees whose build did not finish, and
-another the ones that look finished, with a press that removes them together.
-:ref:`worktrees-remove` says what that press does.
+Over the list, a note names the worktrees that look finished, with a press that
+removes them together. :ref:`worktrees-remove` says what that press does.
 
 ..  _worktrees-create:
 
@@ -77,8 +82,8 @@ date* on its page:
 
 Only a fast-forward: nothing the worktree has committed is touched. A branch
 with commits of its own that is also behind is refused, and there are two ways
-on: rebase in git, or drop the commits with *Discard what is not pushed*, which
-shows every commit that would go before it asks.
+on: rebase in git, or drop the commits with *Discard what is not pushed* in the
+menu of its page, which shows every commit that would go before it asks.
 
 The dependencies and the database are not part of this. Where the code now
 asks for something else, the row says *dependencies changed*, and

@@ -7,16 +7,18 @@
  * away for the report that needs it.
  */
 
-import { html, type TemplateResult } from 'lit';
-import type { SdsButton } from '@typo3/soul-frontend';
+import { html, nothing, render, type TemplateResult } from 'lit';
+import { copyTextOrByHand } from '@bk2k/ui/clipboard.js';
+import type { BkButton } from '@bk2k/ui/bk-button.js';
 import { api } from '../api.js';
-import { buildButton, formatDuration, maybe, runSteps, setButtonLabel } from '../dom.js';
+import { formatDuration, query } from '../dom.js';
 import { gather, unread } from '../rules/journal.js';
 import { poll } from '../rules/polling.js';
 import { kindOf } from '../rules/operations.js';
-import { operationName, refresh, state, stateWords, subscribe, t, trackJob } from '../state.js';
+import { operationName, refresh, state, subscribe, t, trackJob } from '../state.js';
 import type { JobKind, TrackedJob, Worktree } from '../types.js';
 import { hasResult, titleOf, whyItStopped } from '../rules/verdict.js';
+import { stepList, taskState } from './steps.js';
 import {
     closeWizard,
     flowOpen,
@@ -151,34 +153,36 @@ const TICKETS: Record<string, string> = {
     unknown: 'job.ticket.unknown',
 };
 
-let ticket: SdsButton | null = null;
-let saying = '';
+/** Bottom left, where nothing a reader is working on is covered. */
+const corner = document.createElement('div');
+document.body.append(corner);
 
 function paintTicket(): void {
     const status = state.job !== null && !wizardOpen() ? state.job.status : '';
     const key = TICKETS[status];
-    if (key === undefined) {
-        ticket?.remove();
-        ticket = null;
-        saying = '';
 
-        return;
-    }
-    if (ticket !== null && saying === status) {
-        return;
-    }
+    render(
+        key === undefined
+            ? nothing
+            : html`<bk-float placement="bottom-start"
+                  ><bk-button
+                      class="branchery-ticket"
+                      tone=${status === 'failed' ? 'danger' : 'neutral'}
+                      @click=${backToStage}
+                      >${status === 'running' ? html`<bk-spinner slot="start"></bk-spinner>` : nothing}${t(
+                          key,
+                      )}</bk-button
+                  ></bk-float
+              >`,
+        corner,
+    );
+}
 
-    ticket?.remove();
-    saying = status;
-    ticket = buildButton(t(key), 'secondary', () => {
-        // The watch draws the stage itself when it is asked onto it; one that is
-        // over has nothing to draw but what stands there already.
-        (takeStage ?? openDialog)();
-        paintTicket();
-    });
-    ticket.className = `branchery-ticket branchery-ticket--${status}`;
-    ticket.title = t('job.show');
-    document.body.append(ticket);
+function backToStage(): void {
+    // The watch draws the stage itself when it is asked onto it; one that is
+    // over has nothing to draw but what stands there already.
+    (takeStage ?? openDialog)();
+    paintTicket();
 }
 
 // Both, because neither covers the other: closing the dialog changes no state,
@@ -195,19 +199,21 @@ subscribe(() => paintTicket());
  * of it and fold what they had opened.
  */
 function paint(job: TrackedJob): void {
-    // The surface keeps one title for the whole of an operation, while the
-    // verdict, the step and the seconds move into the head of the run itself.
-    setStage(subject(job), job.status === 'running' ? '' : outcome(job));
-    // The list is a component: what did not change is left standing. That is
-    // why the end of an operation is a row going quiet rather than the stage
-    // being drawn again under the reader.
-    stageBody(html`
-        <sds-run open
-                 heading=${title(job)}
-                 verdict=${job.status}
-                 note=${where(job)}
-                 .stateWords=${stateWords()}
-                 .steps=${runSteps(job.steps)}></sds-run>`);
+    // The dialog keeps one title for the whole of an operation, while the
+    // verdict, the step and the seconds move in the row under it.
+    setStage(subject(job));
+    stageBody(
+        html`${outcome(job)}
+            <bk-tasks label=${subject(job)}>
+                <bk-tasks-item
+                    open
+                    state=${taskState(job.status)}
+                    heading=${title(job)}
+                    description=${where(job)}
+                    >${job.steps.length === 0 ? nothing : stepList(job.steps)}</bk-tasks-item
+                >
+            </bk-tasks>`,
+    );
 
     paintFooter(job);
     paintTicket();
@@ -281,19 +287,18 @@ function where(job: TrackedJob): string {
 }
 
 /**
- * Only the end of an operation has an answer here. Said under the title rather
- * than in a card over the list, which would push down the one thing the reader
- * is looking at at the very moment the last row goes quiet.
+ * Only the end of an operation has an answer here. It stands
+ * over the steps, because it is what the reader waited for.
  *
  * A worktree that was built is opened and logged into, so the line carries the
  * way in. After fetching data neither is true -- editors and passwords came
  * with the data. One that stopped says why in the run's line and nothing here.
  */
-function outcome(job: TrackedJob): string | TemplateResult {
+function outcome(job: TrackedJob): TemplateResult | typeof nothing {
     // Only an operation that ended has one: not one that stopped, and not one
     // the container has no record of.
     if (!hasResult(job.status)) {
-        return '';
+        return nothing;
     }
 
     const time = formatDuration(job.elapsed);
@@ -303,11 +308,11 @@ function outcome(job: TrackedJob): string | TemplateResult {
         // fetch must not say.
         const moved = job.log.split('\n').filter((line) => line.includes(' -> ')).length;
 
-        return moved === 0 ? t('job.done.fetch', { time }) : t('job.done.fetchMoved', { count: moved, time });
+        return cameOf(moved === 0 ? t('job.done.fetch', { time }) : t('job.done.fetchMoved', { count: moved, time }));
     }
     const worktree = state.worktrees.find((entry) => entry.name === job.expected);
     if (!worktree || job.kind === 'remove') {
-        return t(`job.done.${job.kind}`, { name: job.expected ?? '', time });
+        return cameOf(t(`job.done.${job.kind}`, { name: job.expected ?? '', time }));
     }
 
     // A sentence, and not the fragments it used to be: "branch · brought up to
@@ -327,10 +332,17 @@ function outcome(job: TrackedJob): string | TemplateResult {
                       ? t('job.done.built', { php: worktree.php })
                       : `${t('job.done.built', { php: worktree.php })} ${login(worktree)}`;
 
-    return html`
-        ${said}
-        <sds-link external href=${worktree.url}
-                  label=${t('action.openWorktree')}></sds-link>`;
+    return cameOf(
+        said,
+        html`<bk-button slot="actions" size="sm" href=${worktree.url} target="_blank" icon-end="external"
+            >${t('action.openWorktree')}</bk-button
+        >`,
+    );
+}
+
+/** Announced, being the one thing in here worth hearing without looking. */
+function cameOf(said: string, way: TemplateResult | typeof nothing = nothing): TemplateResult {
+    return html`<bk-alert live tone="success" variant="soft">${said}${way}</bk-alert>`;
 }
 
 /** The login of a worktree, as the sentence that hands it over. */
@@ -342,15 +354,14 @@ function login(worktree: Worktree): string {
 
 /** The whole log, for the report that needs it. */
 async function copyLog(job: TrackedJob): Promise<void> {
-    const button = maybe<SdsButton>('#wizBack');
-    try {
-        await navigator.clipboard.writeText(job.log.trim());
-        if (button) {
-            setButtonLabel(button, t('action.copied'));
-            window.setTimeout(() => setButtonLabel(button, t('action.copyLog')), 2000);
-        }
-    } catch {
-        // A browser that will not have it is no reason to say anything: the log
-        // stands open in the rows above.
+    const button = query<BkButton>('#wizBack');
+    if (await copyTextOrByHand(job.log.trim())) {
+        button.textContent = t('action.copied');
+        window.setTimeout(() => {
+            // The dialog may have moved on to a question whose button this now is.
+            if (button.textContent === t('action.copied')) {
+                button.textContent = t('action.copyLog');
+            }
+        }, 2000);
     }
 }

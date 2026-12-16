@@ -1,11 +1,16 @@
 /** Entry point: wires the shell up with state and views. */
 
-import { html, render as paint, type TemplateResult } from 'lit';
+// First, because the dialogs are reached for as their modules load.
+import './ui.js';
+import { html, nothing, render as paint, type TemplateResult } from 'lit';
+import { getTheme, initTheme, setTheme, type Theme } from '@bk2k/ui/theme.js';
+import type { BkButton } from '@bk2k/ui/bk-button.js';
+import type { BkDialog } from '@bk2k/ui/bk-dialog.js';
+import type { BkMenu } from '@bk2k/ui/bk-menu.js';
 import type { JobHandlers, RunningJob, TrackedJob } from './types.js';
-import { maybe, query } from './dom.js';
+import { query } from './dom.js';
 import { loadLanguages } from './i18n.js';
 import { refresh, setError, setLanguage, state, subscribe, t } from './state.js';
-import type { DropdownChosen, SdsNavMain } from '@typo3/soul-frontend';
 import { currentRoute, onRoute, type Route } from './router.js';
 import { afterWizard, stillOn, wizardAsked } from './rules/routes.js';
 import { operationEnded } from './ended.js';
@@ -19,6 +24,7 @@ import './views/branch.js';
 import { watchJob } from './views/progress.js';
 import { closeWizard, flowOpen, onWizardClose, wizardOpen } from './views/wizard.js';
 import { openCreate } from './views/create.js';
+import { openPalette, paintPalette } from './views/palette.js';
 
 const handlers: JobHandlers = {
     // Without a kind the operation is asked what it is -- the case when the
@@ -42,158 +48,82 @@ function ended(job: TrackedJob): void {
 }
 
 /**
- * A note over the page: what could not be read, a version waiting for a
- * restart, a project that has said nothing, a recipe that cannot be used. They
- * belong to the shell rather than to a page.
- *
- * The element is made once, because a note rebuilt under the pointer is a
- * button that moves as it is pressed, and written to on every draw, because
- * what it says is in the reader's language and the reader can change that with
- * the note standing.
- */
-function paintNote(holder: string, shown: boolean, said: () => Record<string, string>, onAction?: () => void): void {
-    const box = query(holder);
-    box.hidden = !shown;
-    if (!shown) {
-        return;
-    }
-
-    let note = box.firstElementChild;
-    if (note === null) {
-        note = document.createElement('sds-note');
-        if (onAction !== undefined) {
-            note.addEventListener('sds-note-action', onAction);
-        }
-        box.append(note);
-    }
-    for (const [name, value] of Object.entries(said())) {
-        note.setAttribute(name, value);
-    }
-}
-
-function paintOffline(): void {
-    paintNote(
-        '#offline',
-        state.unreachable,
-        () => ({ tone: 'warn', body: t('error.unreachable'), action: t('action.tryAgain') }),
-        () => void refresh(),
-    );
-}
-
-/**
- * A container keeps the image it was made from, so a project updated to a newer
- * Branchery goes on serving the one it had until it is restarted -- and the
- * page looks exactly as it did meanwhile.
- */
-function paintUpdateWaiting(): void {
-    paintNote('#update', state.updateWaiting, () => ({
-        tone: 'info',
-        heading: t('update.waiting'),
-        body: t('update.how'),
-    }));
-}
-
-/**
- * What upgrading is, as one line to paste: the add-on fetched again and the
- * project restarted. Joined with "&&" and handed to `sds-copy` rather than
- * written into the sentence, because a command a reader has to pick out of prose
- * is one they retype and mistype.
+ * What upgrading is, as one line to paste: a command a reader has to pick out of
+ * prose is one they retype and mistype.
  */
 const UPGRADE = 'ddev add-on get benjaminkott/ddev-branchery && ddev restart';
 
 /**
- * That a newer version exists at all, which is the one thing a project cannot
- * see for itself.
- *
- * Its own painter and not `paintNote`, because the body is a control and not a
- * string: `sds-note` takes its children as it connects and renders those very
- * nodes, so what it says is the identity of the element -- a different version
- * or a different language is a new note, drawn rather than written into.
+ * The notes over the page. They belong to the shell rather than to a page,
+ * being about the project and not about a worktree.
  */
-function paintUpdateAvailable(): void {
-    const version = state.updateAvailable;
-    const box = query('#new-version');
-    box.hidden = version === null;
-    if (version === null) {
-        return;
-    }
+function notices(): TemplateResult[] {
+    const { exposed, recipeProblem, updateAvailable } = state;
 
-    const heading = t('update.available', { version });
-    const lead = t('update.fetch');
-    const said = `${heading}\n${lead}`;
-    if (box.dataset.said === said) {
-        return;
-    }
-    box.dataset.said = said;
-
-    const note = document.createElement('sds-note');
-    note.setAttribute('tone', 'info');
-    note.setAttribute('heading', heading);
-    const body = document.createElement('div');
-    body.className = 'branchery-upgrade';
-    const sentence = document.createElement('p');
-    sentence.textContent = lead;
-    const copy = document.createElement('sds-copy');
-    copy.setAttribute('value', UPGRADE);
-    copy.setAttribute('label', t('update.command'));
-    body.append(sentence, copy);
-    note.append(body);
-    box.replaceChildren(note);
+    return [
+        ...(state.unreachable
+            ? [
+                  html`<bk-alert live tone="warning" variant="soft"
+                      >${t('error.unreachable')}<bk-button slot="actions" size="sm" @click=${() => void refresh()}
+                          >${t('action.tryAgain')}</bk-button
+                      ></bk-alert
+                  >`,
+              ]
+            : []),
+        // The API asks nobody who they are, and that is right only while the port
+        // is the developer's own machine's. Saying where that stopped being true
+        // is all this application can do about it.
+        ...(exposed === null
+            ? []
+            : [
+                  note(
+                      'warning',
+                      t('exposed.heading'),
+                      t(exposed === 'router' ? 'exposed.router' : 'exposed.container'),
+                  ),
+              ]),
+        // Under nginx the project's own rewrite rules never reach a worktree,
+        // which is otherwise discovered as a 404 in one.
+        ...(state.webserver.startsWith('nginx') ? [note('warning', t('webserver.heading'), t('webserver.nginx'))] : []),
+        // Quoted, because "the recipe is wrong" without saying where sends the
+        // reader to read the whole file.
+        ...(recipeProblem === null ? [] : [note('warning', t('error.recipe'), recipeProblem)]),
+        // A container keeps the image it was made from, so an updated project goes
+        // on serving the one it had, and the page looks exactly as it did.
+        ...(state.updateWaiting ? [note('info', t('update.waiting'), t('update.how'))] : []),
+        ...(updateAvailable === null
+            ? []
+            : [
+                  note(
+                      'info',
+                      t('update.available', { version: updateAvailable }),
+                      html`<bk-lines
+                          ><span>${t('update.fetch')}</span
+                          ><bk-cluster
+                              ><bk-text mono variant="small">${UPGRADE}</bk-text
+                              ><bk-button-copy
+                                  size="sm"
+                                  value=${UPGRADE}
+                                  label=${t('update.command')}
+                              ></bk-button-copy></bk-cluster
+                      ></bk-lines>`,
+                  ),
+              ]),
+        // Nothing is guessed, so a project with no configuration gets a checkout
+        // and nothing installed -- a terrible thing to discover.
+        ...(state.unconfigured ? [note('info', t('error.unconfigured'), t('error.unconfiguredHow'))] : []),
+    ];
 }
 
-/**
- * The API asks nobody who they are, and that is right for one reason: the port
- * is on the developer's own machine. Where that stopped being true, saying so is
- * the only thing this application can do about it -- and the only thing it
- * should, since a lock here would be a lock on a tool that sits beside a shell
- * which could do all of it anyway.
- */
-function paintExposed(): void {
-    const by = state.exposed;
-    paintNote('#exposed', by !== null, () => ({
-        tone: 'warn',
-        heading: t('exposed.heading'),
-        body: t(by === 'router' ? 'exposed.router' : 'exposed.container'),
-    }));
+function note(tone: 'info' | 'warning', heading: string, body: unknown): TemplateResult {
+    return html`<bk-alert live tone=${tone} heading=${heading}>${body}</bk-alert>`;
 }
 
-/**
- * Under nginx a worktree is served by one generic server block and the
- * project's own rewrite rules never reach it, so it is said once at the top
- * rather than discovered as a 404 in a worktree.
- */
-function paintWebserver(): void {
-    paintNote('#webserver', state.webserver.startsWith('nginx'), () => ({
-        tone: 'warn',
-        heading: t('webserver.heading'),
-        body: t('webserver.nginx'),
-    }));
-}
-
-/**
- * Nothing is guessed, so a project with no configuration gets exactly what it
- * asked for: a checkout at an address, with nothing installed. A reasonable
- * thing to want and a terrible thing to discover, so it is said at the top.
- */
-function paintUnconfigured(): void {
-    paintNote('#unconfigured', state.unconfigured, () => ({
-        tone: 'info',
-        heading: t('error.unconfigured'),
-        body: t('error.unconfiguredHow'),
-    }));
-}
-
-/**
- * The problem is quoted, because "the recipe is wrong" without saying where
- * sends the reader to read the whole file.
- */
-function paintRecipeProblem(): void {
-    const problem = state.recipeProblem;
-    paintNote('#recipe', problem !== null, () => ({
-        tone: 'warn',
-        heading: t('error.recipe'),
-        body: problem ?? '',
-    }));
+function paintNotices(): void {
+    const box = query('#notices');
+    const shown = notices();
+    box.hidden = shown.length === 0;
+    paint(shown, box);
 }
 
 /**
@@ -222,15 +152,10 @@ function render(route: Route = currentRoute()): void {
         window.scrollTo(0, 0);
     }
     shown = route;
-    paintBar();
-    paintOffline();
-    paintExposed();
-    paintWebserver();
-    paintUpdateWaiting();
-    paintUpdateAvailable();
+    paintHeader();
+    paintPalette(handlers);
+    paintNotices();
     watchTheOthers();
-    paintRecipeProblem();
-    paintUnconfigured();
 
     draw(route);
     if (arrived) {
@@ -329,8 +254,6 @@ onRoute((route) => {
     render(route);
 });
 
-const bar = query<SdsNavMain>('#bar');
-
 let languages: string[] = [];
 
 /**
@@ -339,58 +262,75 @@ let languages: string[] = [];
  */
 const MANUAL = 'https://benjaminkott.github.io/ddev-branchery/';
 
-/** The language the bar was last written in, so it is written again only on a change. */
-let barLanguage = '';
+/** Beside the language and the length of the list -- see state.ts and overview.ts. */
+const THEME_KEY = 'branchery-theme';
 
-/**
- * The manual is somebody else's page as far as the bar is concerned, which is
- * what `external` says: it opens away, and is never the current entry.
- */
-function paintBar(): void {
-    // Only when the words would come out different: the page is drawn again
-    // whenever anything changes, and handing the component a fresh object each
-    // time is a render of the bar for every poll.
-    if (barLanguage === state.language) {
-        return;
-    }
-    barLanguage = state.language;
+const THEMES: readonly { value: Theme; icon: string }[] = [
+    { value: 'system', icon: 'contrast' },
+    { value: 'light', icon: 'light-mode' },
+    { value: 'dark', icon: 'dark-mode' },
+];
 
-    // "menu", not "items". The component's own property is the menu; a bare
-    // list of items still draws the pills, which is why this went unnoticed.
-    bar.menu = {
-        label: t('app.title'),
-        items: [
-            { label: t('nav.worktrees'), href: '#/', current: true },
-            { label: t('nav.docs'), href: MANUAL, external: true },
-        ],
-    };
-}
-
-// The footer says nothing this has to write: a copyright and a mark are
-// the same in every language.
-function paintShell(): void {
-    bar.product = t('app.title');
-    paintBar();
+function paintHeader(): void {
+    paint(
+        html`<bk-nav-item href="#/" current>${t('nav.worktrees')}</bk-nav-item
+            ><bk-nav-item href=${MANUAL} target="_blank">${t('nav.docs')}</bk-nav-item>`,
+        query('#nav'),
+    );
+    query<BkButton>('#find').label = t('palette.label');
+    paintLanguagePicker();
+    paintThemePicker();
 }
 
 /**
- * The bar's own control: each entry names its language in that language, and
- * `lang` is what makes a reader hear "Deutsch" in German rather than in the
- * voice the page is set in.
+ * Each entry names its language in that language, and `lang` is what makes a
+ * reader hear "Deutsch" in German rather than in the voice the page is set in.
  */
 function paintLanguagePicker(): void {
-    bar.languages = languages.map((code) => ({
-        label: endonym(code),
-        current: code === state.language,
-        lang: code,
-    }));
+    const menu = query<BkMenu>('#language');
+    menu.hidden = languages.length < 2;
+    menu.label = t('app.language');
+    paint(
+        html`<bk-button slot="trigger" variant="ghost" icon="language" label=${t('app.language')}></bk-button>
+            ${languages.map(
+                (code) =>
+                    html`<bk-menu-item
+                        type="radio"
+                        name="language"
+                        value=${code}
+                        lang=${code}
+                        ?checked=${code === state.language}
+                        >${endonym(code)}</bk-menu-item
+                    >`,
+            )}`,
+        menu,
+    );
+}
 
-    // The bar writes this name itself and writes it in English, which a reader
-    // of the German page would not hear in German -- so it is written over once
-    // the bar has drawn it, from a static attribute a later render leaves.
-    void bar.updateComplete.then(() => {
-        maybe('.sds-bar__lang', bar)?.setAttribute('name', t('app.language'));
-    });
+function paintThemePicker(): void {
+    const menu = query<BkMenu>('#theme');
+    const current = getTheme();
+    menu.label = t('theme.label');
+    paint(
+        html`<bk-button
+                slot="trigger"
+                variant="ghost"
+                icon=${THEMES.find((theme) => theme.value === current)?.icon ?? nothing}
+                label=${t('theme.label')}
+            ></bk-button>
+            ${THEMES.map(
+                (theme) =>
+                    html`<bk-menu-item
+                        type="radio"
+                        name="theme"
+                        value=${theme.value}
+                        icon=${theme.icon}
+                        ?checked=${theme.value === current}
+                        >${t(`theme.${theme.value}`)}</bk-menu-item
+                    >`,
+            )}`,
+        menu,
+    );
 }
 
 function endonym(code: string): string {
@@ -401,21 +341,27 @@ function endonym(code: string): string {
     }
 }
 
-// The dropdown is the bar's, so the choice is heard where the bar stands.
-bar.addEventListener('sds-dropdown-choose', (event) => {
-    const chosen = languages[(event as CustomEvent<DropdownChosen>).detail.index];
-    if (!chosen || chosen === state.language) {
+function chosen(event: Event): string {
+    return (event as CustomEvent<{ value: string }>).detail.value;
+}
+
+query('#find').addEventListener('click', openPalette);
+
+query('#language').addEventListener('select', (event) => {
+    const language = chosen(event);
+    if (language === state.language) {
         return;
     }
-    void setLanguage(chosen).then(() => {
-        paintLanguagePicker();
-        paintShell();
-        // Whatever page is being read, in the other language -- not the list.
-        render();
-    });
+    // Whatever page is being read, in the other language -- not the list.
+    void setLanguage(language).then(() => render());
 });
 
-query<HTMLDialogElement>('#wizard').addEventListener('close', () => {
+query('#theme').addEventListener('select', (event) => {
+    setTheme(chosen(event) as Theme, { storageKey: THEME_KEY });
+    paintThemePicker();
+});
+
+query<BkDialog>('#wizard').addEventListener('close', () => {
     if (state.job?.status !== 'running') {
         state.job = null;
     }
@@ -542,11 +488,11 @@ function openFromHash(): void {
 
 window.addEventListener('hashchange', openFromHash);
 
+initTheme(THEME_KEY);
+
 void (async (): Promise<void> => {
     languages = await loadLanguages();
     await setLanguage(languages.includes(state.language) ? state.language : (languages[0] ?? 'en'));
-    paintLanguagePicker();
-    paintShell();
     // Whatever the address asks for, not the list: a page opened straight at a
     // worktree would be given the list first and the worktree a moment later.
     render();

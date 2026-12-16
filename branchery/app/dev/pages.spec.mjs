@@ -69,8 +69,8 @@ for (const [what, address, shown] of PAGES) {
  * nothing; and a page that begins at h2, or has two h1, is one whose outline
  * says something other than what is drawn.
  *
- * Soul draws the controls and gets this right on its own. What is not Soul's is
- * how they are put together here, and that is what this reads.
+ * The library draws the controls and gets this right on its own. What is not the
+ * library's is how they are put together here, and that is what this reads.
  */
 async function unreadable(page) {
     return page.evaluate(() => {
@@ -84,8 +84,9 @@ async function unreadable(page) {
                 ''
             ).trim();
 
-        for (const control of document.querySelectorAll('#main button, #main a[href], sds-button, sds-link')) {
-            if (name(control) === '') {
+        for (const control of document.querySelectorAll('#main button, #main a[href], bk-button, bk-link')) {
+            // A closed dialog has nobody to name its buttons to.
+            if (control.checkVisibility() && name(control) === '') {
                 said.push(`a control with no name: ${control.outerHTML.slice(0, 80)}`);
             }
         }
@@ -160,7 +161,9 @@ function watch(page) {
 
     page.on('pageerror', (error) => found.push(`uncaught: ${error.message}`));
     page.on('console', (message) => {
-        if (message.type() === 'error') {
+        // An element, icon or word the bundle was not given is a warning and
+        // draws nothing.
+        if (message.type() === 'error' || message.text().includes('bk-')) {
             found.push(`console: ${message.text()}`);
         }
     });

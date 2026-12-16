@@ -70,7 +70,6 @@ export async function discard(worktree: Worktree, handlers: JobHandlers, known: 
             : {}),
         facts: commits.map((commit) => ({ label: commit.sha, value: commit.subject })),
         confirmLabel: t('action.discard'),
-        tone: 'danger',
     });
     if (!confirmed) {
         return;
@@ -122,7 +121,6 @@ export async function remove(worktree: Worktree, handlers: JobHandlers): Promise
             { label: t('table.database'), value: worktree.database },
         ],
         confirmLabel: t('action.remove'),
-        tone: 'danger',
     });
     if (!confirmed) {
         return;

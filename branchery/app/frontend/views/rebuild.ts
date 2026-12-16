@@ -9,20 +9,18 @@
  * and differ over its database, the third touches nothing but the database.
  */
 
-import { html, render } from 'lit';
-import { buildChoice } from '../dom.js';
+import { render } from 'lit';
 import { t } from '../state.js';
-import type { Worktree } from '../types.js';
+import type { JobHandlers, Worktree } from '../types.js';
+import { choice } from './controls.js';
+import { provision, sync } from './operations.js';
 import { runFlow, type Flow, type FlowStep } from './wizard.js';
-
-/** What was chosen: the worktree built again, or its data replaced. */
-export type Rebuild = { built: true; fresh: boolean } | { built: false };
 
 const CHOICES = ['keep', 'fresh', 'data'] as const;
 
 type Choice = (typeof CHOICES)[number];
 
-export function openRebuild(worktree: Worktree, run: (chosen: Rebuild) => unknown): void {
+export function askRebuild(worktree: Worktree, handlers: JobHandlers): void {
     const answers: { choice: Choice } = { choice: 'keep' };
 
     const flow: Flow = {
@@ -30,7 +28,9 @@ export function openRebuild(worktree: Worktree, run: (chosen: Rebuild) => unknow
         // The button says which of the three answers it carries out.
         finishLabel: () => t(`rebuild.${answers.choice}`),
         finish: () =>
-            run(answers.choice === 'data' ? { built: false } : { built: true, fresh: answers.choice === 'fresh' }),
+            answers.choice === 'data'
+                ? sync(worktree, handlers)
+                : provision(worktree.name, answers.choice === 'fresh', handlers),
     };
 
     runFlow(flow);
@@ -43,11 +43,11 @@ function choiceStep(worktree: Worktree, answers: { choice: Choice }): FlowStep {
         lead: t('rebuild.lead'),
         enter(body, control) {
             render(
-                html`${buildChoice(
-                    CHOICES.map((choice) => ({
-                        value: choice,
-                        label: t(`rebuild.${choice}`),
-                        hint: t(`rebuild.${choice}Hint`),
+                choice(
+                    CHOICES.map((offered) => ({
+                        value: offered,
+                        label: t(`rebuild.${offered}`),
+                        hint: t(`rebuild.${offered}Hint`),
                     })),
                     answers.choice,
                     (value) => {
@@ -55,7 +55,7 @@ function choiceStep(worktree: Worktree, answers: { choice: Choice }): FlowStep {
                         control.update();
                     },
                     t('rebuild.legend'),
-                )}`,
+                ),
                 body,
             );
         },

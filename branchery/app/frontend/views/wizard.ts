@@ -12,8 +12,11 @@
  */
 
 import { nothing, render, type TemplateResult } from 'lit';
-import type { SdsButton, SdsProgress } from '@typo3/soul-frontend';
-import { maybe, query, setButtonLabel } from '../dom.js';
+import type { BkButton } from '@bk2k/ui/bk-button.js';
+import type { BkDialog } from '@bk2k/ui/bk-dialog.js';
+import type { BkInputText } from '@bk2k/ui/bk-input-text.js';
+import type { BkProgress } from '@bk2k/ui/bk-progress.js';
+import { maybe, query } from '../dom.js';
 import { latch } from '../rules/inflight.js';
 import { t } from '../state.js';
 
@@ -61,15 +64,15 @@ export interface Flow {
     finish(): unknown;
 }
 
-const dialog = query<HTMLDialogElement>('#wizard');
+const dialog = query<BkDialog>('#wizard');
 const form = query<HTMLFormElement>('#wizForm');
-const progress = query<SdsProgress>('#wizProgress');
-const title = query('#wizTitle');
-const lead = query('#wizLead');
+const progress = query<BkProgress>('#wizProgress');
 const body = query('#wizBody');
-const foot = query('#wizFoot');
-const backButton = query<SdsButton>('#wizBack');
-const nextButton = query<SdsButton>('#wizNext');
+const backButton = query<BkButton>('#wizBack');
+const nextButton = query<BkButton>('#wizNext');
+
+/** What the forward button does right now; pressed, or asked for with the return key. */
+let onForward: (() => void) | null = null;
 
 let flow: Flow | null = null;
 let at = 0;
@@ -94,20 +97,19 @@ export function runFlow(started: Flow): void {
 }
 
 /**
- * Two of the system's own sizes, and set once: Soul measures a modal to what is
- * in it, which is right for a box that says one thing and closes. This one says
- * five things in turn, and measuring each moves the buttons out from under the
- * pointer between one press and the next.
+ * Two of the library's own sizes, and set once: a dialog measured to each stop
+ * in turn moves the buttons out from under the pointer between one press and
+ * the next. The tall one states its height as well -- see app.css.
  */
 function size(tall: boolean): void {
-    dialog.classList.toggle('sds-modal--lg', tall);
-    dialog.classList.toggle('sds-modal--md', !tall);
+    dialog.size = tall ? 'lg' : 'md';
+    dialog.classList.toggle('branchery-dialog--tall', tall);
 }
 
 /** The one dialog of this interface, whatever is staged in it. */
 export function openDialog(): void {
     if (!dialog.open) {
-        dialog.showModal();
+        dialog.show();
     }
 }
 
@@ -165,12 +167,10 @@ function paintStep(): void {
         return;
     }
 
-    title.textContent = step.heading;
-    // Through the renderer, like everything else written into this line: a
-    // stage that draws it and a step that wrote it by hand would each leave the
-    // other's text standing.
-    render(step.lead ?? nothing, lead);
-    lead.hidden = step.lead === undefined;
+    // A click beside a question would throw every answer away.
+    dialog.closedby = 'closerequest';
+    dialog.heading = step.heading;
+    dialog.description = step.lead ?? '';
     paintProgress(steps);
 
     // Emptied through the renderer rather than around it: a body cleared by
@@ -183,7 +183,7 @@ function paintStep(): void {
     // It waits, because what a step appends may be a component that draws its
     // own markup a tick later.
     window.setTimeout(() => {
-        maybe<HTMLInputElement>('input:not([type]), input[type="text"]', body)?.focus();
+        maybe<BkInputText>('bk-input-text', body)?.focus();
     }, 20);
 }
 
@@ -198,8 +198,7 @@ function paintProgress(steps: readonly FlowStep[]): void {
         return;
     }
 
-    progress.caption = steps[at]?.label ?? '';
-    progress.label = t('step.progress');
+    progress.label = t('step.progress', { label: steps[at]?.label ?? '', no: at + 1, total: steps.length });
     progress.max = steps.length;
     progress.value = at + 1;
 }
@@ -262,16 +261,10 @@ function backward(): void {
     paintStep();
 }
 
-/**
- * The surface is a `<form method="dialog">`, so a return anywhere in it submits
- * -- and a submitted dialog form closes the dialog, which in a stack of steps
- * would throw every answer away at the first return key.
- */
+/** The forward button submits, so a press and a return in a field are one thing. */
 form.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (flow !== null) {
-        forward();
-    }
+    onForward?.();
 });
 
 dialog.addEventListener('close', () => {
@@ -283,23 +276,20 @@ dialog.addEventListener('close', () => {
 export function setFooter(
     options: { back?: string | null; next?: string | null; onBack?: () => void; onNext?: () => void } = {},
 ): void {
-    // A footer of two hidden buttons is still a ruled strip of padding under
-    // the body, standing as long as the stage has nothing to press.
-    foot.hidden = options.back == null && options.next == null;
     backButton.hidden = options.back == null;
-    setButtonLabel(backButton, options.back ?? '');
+    backButton.textContent = options.back ?? '';
     backButton.onclick = options.onBack ?? null;
     nextButton.hidden = options.next == null;
-    setButtonLabel(nextButton, options.next ?? '');
+    nextButton.textContent = options.next ?? '';
     nextButton.disabled = false;
-    nextButton.onclick = options.onNext ?? null;
+    onForward = options.onNext ?? null;
 }
 
 /**
  * The stage taken over by something that is not a question. There are no steps
  * left to walk then, so the bar goes and the flow with it.
  */
-export function setStage(heading: string, note: string | TemplateResult = ''): void {
+export function setStage(heading: string, lead = ''): void {
     // Only when the stage is taken over: an operation a flow started keeps the
     // size that flow asked for, or the surface would change measure between the
     // last question and the work it set going.
@@ -312,12 +302,11 @@ export function setStage(heading: string, note: string | TemplateResult = ''): v
     leaving();
     flow = null;
     progress.hidden = true;
-    title.textContent = heading;
-    // The line under the title is where an operation says how it is going and
-    // what came of it, so it takes a template as readily as a word -- which is
-    // what lets it carry the way into what was just built.
-    render(note === '' ? nothing : note, lead);
-    lead.hidden = note === '';
+    // An operation goes on in the container whatever this dialog does, so there
+    // is nothing to lose by closing it.
+    dialog.closedby = 'any';
+    dialog.heading = heading;
+    dialog.description = lead;
 }
 
 /**

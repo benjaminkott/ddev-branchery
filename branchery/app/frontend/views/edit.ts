@@ -5,11 +5,12 @@
  */
 
 import { html, render } from 'lit';
-import type { SdsNote } from '@typo3/soul-frontend';
+import type { BkAlert } from '@bk2k/ui/bk-alert.js';
 import { api } from '../api.js';
-import { buildChoice, compareVersions, maybe } from '../dom.js';
+import { compareVersions, maybe } from '../dom.js';
 import { errorSentence, refresh, reportError, setError, state, t } from '../state.js';
 import type { Worktree } from '../types.js';
+import { choice } from './controls.js';
 import { closeWizard, runFlow, type Flow, type FlowStep } from './wizard.js';
 
 /** One change the summary lists: what is set, its new value, and what that means. */
@@ -63,7 +64,7 @@ function phpStep(worktree: Worktree, answers: { php: string }): FlowStep {
             );
 
             render(
-                html`${buildChoice(
+                choice(
                     versions.map((version) => ({
                         value: version,
                         label: version,
@@ -75,7 +76,7 @@ function phpStep(worktree: Worktree, answers: { php: string }): FlowStep {
                         control.update();
                     },
                     t('table.php'),
-                )}`,
+                ),
                 body,
             );
         },
@@ -94,16 +95,16 @@ function reviewStep(worktree: Worktree, pending: () => Effect[]): FlowStep {
         enter(body) {
             render(
                 html`
-                <div class="branchery-preview">
-                    <dl>
-                        ${pending().map(
-                            (effect) => html`
-                            <dt>${effect.label}</dt>
-                            <dd>${effect.value}<span class="branchery-preview__note">${effect.note}</span></dd>`,
-                        )}
-                    </dl>
-                </div>
-                <sds-note tone="error" id="editError" hidden></sds-note>`,
+                <bk-facts layout="rows">${pending().map(
+                    (effect) => html`
+                    <bk-facts-item label=${effect.label}>
+                        <bk-lines>
+                            <span>${effect.value}</span>
+                            <bk-text variant="small" muted>${effect.note}</bk-text>
+                        </bk-lines>
+                    </bk-facts-item>`,
+                )}</bk-facts>
+                <bk-alert tone="danger" variant="soft" live id="editError" hidden></bk-alert>`,
                 body,
             );
         },
@@ -124,9 +125,9 @@ async function apply(worktree: Worktree, answers: { php: string }): Promise<void
         // Only where the summary is still on the stage: the answer can arrive after
         // the reader has gone back a step, and then the page's own note is the one
         // place left to say it.
-        const note = maybe<SdsNote>('#editError');
+        const note = maybe<BkAlert>('#editError');
         if (note !== null) {
-            note.body = errorSentence(error);
+            note.textContent = errorSentence(error);
             note.hidden = false;
         }
     }

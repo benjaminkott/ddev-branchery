@@ -4,6 +4,7 @@
  * page's, and is handed over on every draw.
  */
 
+import type { nothing, TemplateResult } from 'lit';
 import { formatBytes, formatWhen, host } from '../dom.js';
 import { state, t } from '../state.js';
 import { wandered } from '../rules/actions.js';
@@ -20,16 +21,77 @@ export interface Usage {
 }
 
 /**
- * One grid and not four lists: the values on a side come to rest at one edge and
- * the rule over a group in the second row stands level with the one beside it.
- *
- * The three that change without anybody touching the worktree used to stand
- * across the top as figures. The answer is not a second register for the same
- * facts: a state that asks for something is a note carrying the press that
- * answers it, and everything else is a fact among facts.
+ * Where a reader goes first stands first: the addresses, then what is taken from
+ * here into another program, then what is only read.
  */
-export function summaryFacts(worktree: Worktree, usage: Usage, account: Element | null = null): FactGroup[] {
+export function summaryFacts(worktree: Worktree, usage: Usage, account: TemplateResult | typeof nothing): FactGroup[] {
     return [
+        {
+            title: t('table.address'),
+            facts: [
+                {
+                    label: t('detail.site'),
+                    value: host(worktree.url),
+                    copy: true,
+                    href: worktree.url,
+                },
+                ...worktree.entrypoints.map((entry) => ({
+                    label: entry.name,
+                    value: host(entry.url),
+                    copy: true,
+                    href: entry.url,
+                })),
+                // The same files at one more address per hostname of the project,
+                // each under the label a site configuration reads it by.
+                ...worktree.addresses.map((address) => ({
+                    label: address.label,
+                    value: host(address.url),
+                    copy: true,
+                    href: address.url,
+                })),
+            ],
+        },
+        {
+            // The values that are not read but taken: the directory into a terminal,
+            // the database into a database tool, the login into a form. Each carries
+            // the button that copies it, and they stand together because that is what
+            // a reader comes to this block to do.
+            title: t('detail.taken'),
+            // The login below is what it makes, so this is where a reader looks for
+            // it. Null on the project's own checkout and wherever the configuration
+            // says nothing about accounts.
+            press: account,
+            facts: [
+                {
+                    label: t('table.directory'),
+                    value: worktree.path,
+                    copy: true,
+                    // Where the reader is taking that path anyway. Empty on a machine
+                    // nothing was found on, and then the row is the path alone.
+                    opens: worktree.editors.map((editor) => ({
+                        href: editor.url,
+                        label: t('detail.editor', { name: editor.name }),
+                    })),
+                },
+                { label: t('table.database'), value: worktree.database, copy: true },
+                // Only a login this worktree has. One it would have if somebody asked
+                // for it is not a login, and stating it was the difference between
+                // opening the editing interface and typing a pair that opens nothing --
+                // which is every worktree that inherited a database.
+                //
+                // Two rows and not one, because a login is pasted into two fields, one
+                // at a time: one button copying the whole line fits in neither of them.
+                ...(worktree.account?.made === true
+                    ? [
+                          { label: t('detail.user'), value: worktree.account.user, copy: true },
+                          { label: t('detail.password'), value: worktree.account.password, copy: true },
+                      ]
+                    : []),
+                ...(worktree.account !== null && !worktree.account.made
+                    ? [{ label: t('detail.user'), value: t('detail.accountMissing'), said: true }]
+                    : []),
+            ],
+        },
         {
             // The name is the worktree's and the branch is what it stands on -- two
             // different things the moment somebody tries a patch in it, which is
@@ -71,35 +133,6 @@ export function summaryFacts(worktree: Worktree, usage: Usage, account: Element 
             ],
         },
         {
-            // Every address it answers on, written out -- each with the way there in
-            // the row that names it. Kept at the top of the page instead, three
-            // presses stood over three addresses with nothing saying which opened
-            // which.
-            title: t('table.address'),
-            facts: [
-                {
-                    label: t('detail.site'),
-                    value: host(worktree.url),
-                    copy: true,
-                    link: { href: worktree.url, label: t('table.openSite') },
-                },
-                ...worktree.entrypoints.map((entry) => ({
-                    label: entry.name,
-                    value: host(entry.url),
-                    copy: true,
-                    link: { href: entry.url, label: t('detail.openAt', { name: entry.name }) },
-                })),
-                // The same files at one more address per hostname of the project,
-                // each under the label a site configuration reads it by.
-                ...worktree.addresses.map((address) => ({
-                    label: address.label,
-                    value: host(address.url),
-                    copy: true,
-                    link: { href: address.url, label: t('detail.openAt', { name: address.label }) },
-                })),
-            ],
-        },
-        {
             // What was decided when it was built, and holds until it is built again.
             title: t('detail.serving'),
             facts: [
@@ -118,47 +151,6 @@ export function summaryFacts(worktree: Worktree, usage: Usage, account: Element 
                 ...(worktree.node === null ? [] : [{ label: t('table.node'), value: worktree.node }]),
                 { label: t('table.profile'), value: worktree.profile ?? t('table.noProfile') },
                 { label: t('table.docroot'), value: worktree.docroot === '' ? '/' : worktree.docroot },
-            ],
-        },
-        {
-            // The values that are not read but taken: the directory into a terminal,
-            // the database into a database tool, the login into a form. Each carries
-            // the button that copies it, and they stand together because that is what
-            // a reader comes to this block to do.
-            title: t('detail.taken'),
-            // The login below is what it makes, so this is where a reader looks for
-            // it. Null on the project's own checkout and wherever the configuration
-            // says nothing about accounts.
-            press: worktree.account === null ? null : account,
-            facts: [
-                {
-                    label: t('table.directory'),
-                    value: worktree.path,
-                    copy: true,
-                    // Where the reader is taking that path anyway. Empty on a machine
-                    // nothing was found on, and then the row is the path alone.
-                    opens: worktree.editors.map((editor) => ({
-                        href: editor.url,
-                        label: t('detail.editor', { name: editor.name }),
-                    })),
-                },
-                { label: t('table.database'), value: worktree.database, copy: true },
-                // Only a login this worktree has. One it would have if somebody asked
-                // for it is not a login, and stating it was the difference between
-                // opening the editing interface and typing a pair that opens nothing --
-                // which is every worktree that inherited a database.
-                //
-                // Two rows and not one, because a login is pasted into two fields, one
-                // at a time: one button copying the whole line fits in neither of them.
-                ...(worktree.account?.made === true
-                    ? [
-                          { label: t('detail.user'), value: worktree.account.user, copy: true },
-                          { label: t('detail.password'), value: worktree.account.password, copy: true },
-                      ]
-                    : []),
-                ...(worktree.account !== null && !worktree.account.made
-                    ? [{ label: t('detail.user'), value: t('detail.accountMissing'), said: true }]
-                    : []),
             ],
         },
         ...(worktree.isProject ? [] : [storageGroup(usage)]),

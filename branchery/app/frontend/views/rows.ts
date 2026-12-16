@@ -1,143 +1,143 @@
 /**
- * A worktree as it is shown in the list, and the one checkout that stands over
- * it.
- *
- * All of it is drawing and none of it is the page: what a row is made of, the
- * badges that say how a build went and where a branch got to, and the block
- * above the rows for the project's own checkout -- which is of another kind,
- * the worktrees being cut from it. Kept apart from the overview because that
- * page is about which rows are shown and this is about what one looks like,
- * and the two answer to nothing of each other's.
+ * A worktree as a row of the list, and the one checkout that stands over it --
+ * which is of another kind, the worktrees being cut from it.
  */
 
 import { html, nothing, type TemplateResult } from 'lit';
-import type { Row } from '@typo3/soul-frontend';
-import { bar } from './waiting.js';
+import { host, slug } from '../dom.js';
 import { busyWith, doingWord, state, t } from '../state.js';
-import { host, saying } from '../dom.js';
-import type { Branch, RunningJob, Worktree } from '../types.js';
+import type { Branch, JobHandlers, RunningJob, Worktree } from '../types.js';
+import { ago, chip, handOver } from './controls.js';
+import { remove } from './operations.js';
+import { askRebuild } from './rebuild.js';
+import { bar } from './waiting.js';
 
-/**
- * Its name and what is being done, there being no address or database until the
- * operation has got that far. Not a link, either -- the page about it would
- * only say it does not exist.
- */
-export function making(job: RunningJob): Row {
-    return {
-        cells: [
-            {
-                value: html`<span class="branchery-list__title">${job.subject}</span>`,
-                note: doing(`${t('table.making')} · ${job.step?.label ?? doingWord(job.command)}`),
-            },
-            '',
-            '',
-            '',
-        ],
-    };
+/** Not a link: the page about it would only say it does not exist. */
+export function making(job: RunningJob): TemplateResult {
+    return html`<tr>
+        <td>
+            <bk-lines>
+                <bk-text strong mono>${job.subject}</bk-text>
+                ${doing(`${t('table.making')} · ${job.step?.label ?? doingWord(job.command)}`)}
+            </bk-lines>
+        </td>
+        <td></td>
+        <td></td>
+        <td></td>
+    </tr>`;
 }
 
-/** What is being done to a checkout, in the three places that say it. */
 function doing(what: string): TemplateResult {
-    return html`<span class="branchery-list__meta--busy"><sds-icon
-                    class="sds-spinner" name="spinner-circle"
-                    aria-hidden="true"></sds-icon>${what}</span>`;
+    return html`<bk-text variant="small" muted overflow="ellipsis"><bk-spinner slot="start"></bk-spinner>${what}</bk-text>`;
 }
 
-export function row(worktree: Worktree): Row {
+export function row(worktree: Worktree, handlers: JobHandlers): TemplateResult {
     const busy = busyWith(worktree.name);
 
-    return {
-        cells: [
-            {
-                value: html`<a class="branchery-list__title" href="#/w/${worktree.name}">${worktree.name}</a>${
-                    busy !== undefined ? nothing : mark(worktree)
-                }`,
-                // In the place of what was true a moment ago, so the row keeps its height
-                // and nothing below it moves.
-                note: busy === undefined ? described(worktree) : doing(busy),
-            },
-            outstanding(worktree),
-            worktree.php,
-            ways(worktree),
-        ],
-    };
+    return html`<tr>
+        <td>
+            <bk-lines>
+                <bk-cluster>
+                    <a data-row-link href="#/w/${encodeURIComponent(worktree.name)}"
+                        ><bk-text variant="inherit" strong mono>${worktree.name}</bk-text></a
+                    >
+                    ${busy === undefined ? marks(worktree) : nothing}
+                </bk-cluster>
+                ${busy === undefined ? described(worktree) : doing(busy)}
+            </bk-lines>
+        </td>
+        <td>${outstanding(worktree)}</td>
+        <td><bk-text variant="small" tabular muted>${worktree.php}</bk-text></td>
+        <td>${ways(worktree, busy !== undefined, handlers)}</td>
+    </tr>`;
 }
 
-/**
- * The word at the end is the way into the page about the worktree; the site is
- * the glyph beside it, a second way out without a second sentence. Both are
- * presses and not links: the end of a row is where a hand goes looking for
- * something to hit, and what it finds there has an edge.
- */
-function ways(worktree: Worktree): TemplateResult {
-    return html`
-        <span class="branchery-list__ways">
-            ${
-                /* Named by where it goes: a dozen presses all called "open the site"
-                  name nothing to whoever reads the page as a list. */ ''
-            }
-            <sds-button variant="secondary" size="sm" icon-only
-                        href=${worktree.url} rel="external"
-                        title=${t('table.openSiteAt', { host: host(worktree.url) })}><sds-icon
-                name="actions-window-open" size="16"></sds-icon></sds-button>
-            ${saying(
-                t('table.view'),
-                html`<sds-button variant="secondary" size="sm" href="#/w/${worktree.name}"
-                        title=${t('table.viewOf', { name: worktree.name })}>${t('table.view')}</sds-button>`,
+/** The site is one press from the list, being what most visits come for; the rest is in the menu. */
+function ways(worktree: Worktree, busy: boolean, handlers: JobHandlers): TemplateResult {
+    return html`<bk-cluster nowrap>
+        <bk-button
+            variant="ghost"
+            size="sm"
+            icon="external"
+            href=${worktree.url}
+            target="_blank"
+            label=${t('table.openSiteAt', { host: host(worktree.url) })}
+        ></bk-button>
+        <bk-menu placement="bottom-end" @select=${(event: Event) => chosen(event, worktree, handlers)}>
+            <bk-button
+                slot="trigger"
+                variant="ghost"
+                size="sm"
+                icon="more-horiz"
+                label=${t('table.actionsOf', { name: worktree.name })}
+            ></bk-button>
+            ${worktree.entrypoints.map(
+                (entry) =>
+                    html`<bk-menu-item icon="language" href=${entry.url} target="_blank"
+                        >${t('detail.openAt', { name: entry.name })}</bk-menu-item
+                    >`,
             )}
-        </span>`;
+            ${worktree.editors.map(
+                (editor) =>
+                    html`<bk-menu-item icon="code" value=${`open:${editor.url}`}
+                        >${t('detail.editor', { name: editor.name })}</bk-menu-item
+                    >`,
+            )}
+            ${
+                worktree.entrypoints.length + worktree.editors.length === 0
+                    ? nothing
+                    : html`<bk-menu-divider></bk-menu-divider>`
+            }
+            <bk-menu-item icon="restart-alt" value="rebuild" ?disabled=${busy}>${t('table.rebuild')}</bk-menu-item>
+            <bk-menu-item icon="delete" tone="danger" value="remove" ?disabled=${busy}
+                >${t('table.remove')}</bk-menu-item
+            >
+        </bk-menu>
+    </bk-cluster>`;
+}
+
+function chosen(event: Event, worktree: Worktree, handlers: JobHandlers): void {
+    const { value } = (event as CustomEvent<{ value: string }>).detail;
+    if (value.startsWith('open:')) {
+        handOver(value.slice('open:'.length));
+    } else if (value === 'rebuild') {
+        askRebuild(worktree, handlers);
+    } else if (value === 'remove') {
+        void remove(worktree, handlers);
+    }
 }
 
 /**
- * One word to the browser, it broke wherever the column ran out. The
- * opportunities are elements and not characters, so what is copied out of the
- * cell is still the name.
+ * A state and never a count, the numbers having a column of their own: how the
+ * build went, where the branch got to (merged over gone, being the more
+ * useful), and whether what is installed still matches what is checked out.
  */
-function breakable(name: string): TemplateResult[] {
-    return name.split('_').map((part, index) => (index === 0 ? html`${part}` : html`_<wbr>${part}`));
-}
-
-/**
- * A state and never a count, the numbers having a column of their own. Three
- * questions, each answered at most once -- how the build went, where the branch
- * got to (merged wins over gone, being the more useful), and whether what is
- * installed still matches what is checked out.
- */
-function mark(worktree: Worktree): TemplateResult {
+export function marks(worktree: Worktree): TemplateResult {
     return html`${built(worktree)}${became(worktree)}${
-        worktree.stale ? html` <sds-badge label=${t('table.staleMark')} tone="warn"></sds-badge>` : nothing
+        worktree.stale ? chip(t('table.staleMark'), 'warning') : nothing
     }`;
 }
 
 function built(worktree: Worktree): TemplateResult | typeof nothing {
     if (!worktree.ready) {
-        return html` <sds-badge label=${t('table.unbuilt')} tone="warn"></sds-badge>`;
-    }
-    if (worktree.incomplete) {
-        return html` <sds-badge label=${t('table.unfinished')} tone="warn"></sds-badge>`;
+        return chip(t('table.unbuilt'), 'warning');
     }
 
-    return nothing;
+    return worktree.incomplete ? chip(t('table.unfinished'), 'danger') : nothing;
 }
 
 function became(worktree: Worktree): TemplateResult | typeof nothing {
     if (worktree.merged) {
-        // The one badge of the set that is not a warning: work that arrived where
-        // it was going is the good end of a worktree.
-        return html` <sds-badge label=${t('table.mergedMark')} tone="ok"></sds-badge>`;
-    }
-    if (worktree.gone) {
-        return html` <sds-badge label=${t('table.goneMark')} tone="warn"></sds-badge>`;
+        // Work that arrived where it was going is the good end of a worktree.
+        return chip(t('table.mergedMark'), 'success');
     }
 
-    return nothing;
+    return worktree.gone ? chip(t('table.goneMark'), 'neutral') : nothing;
 }
 
 /**
- * Over the worktrees rather than among them: it is of another kind -- they are
- * cut from it, and it is the one checkout Branchery neither made nor can
- * remove. Its PHP, database and address are stated as facts, which is worth
- * doing once and was the name written out three times in every row.
+ * Over the worktrees rather than among them: they are cut from it, and it is
+ * the one checkout Branchery neither made nor can remove.
  */
 export function checkout(): TemplateResult | typeof nothing {
     const project = state.project;
@@ -146,123 +146,112 @@ export function checkout(): TemplateResult | typeof nothing {
     }
     const busy = busyWith(project.name);
 
-    return checkoutBlock({
-        name: html`<a class="branchery-checkout__name"
-                      href="#/w/${project.name}">${project.name}</a>${busy !== undefined ? nothing : mark(project)}`,
-        meta: busy === undefined ? html`${described(project)}${settlement(project)}` : doing(busy),
-        php: project.php,
-        database: html`<code class="sds-mono">${breakable(project.database)}</code>`,
-        address: html`<sds-link external href=${project.url} label=${host(project.url)}></sds-link>`,
-    });
+    return html`<bk-card>
+        <bk-text slot="eyebrow" variant="small" muted>${t('overview.checkout')}</bk-text>
+        <bk-lines slot="header">
+            <bk-cluster>
+                <bk-link variant="title" href="#/w/${encodeURIComponent(project.name)}"
+                    ><bk-text variant="inherit" strong mono>${project.name}</bk-text></bk-link
+                >
+                ${busy === undefined ? html`${marks(project)}${counts(project)}` : nothing}
+            </bk-cluster>
+            ${busy === undefined ? described(project, true) : doing(busy)}
+        </bk-lines>
+        <bk-button slot="actions" href=${project.url} target="_blank" icon-end="external"
+            >${t('table.openSite')}</bk-button
+        >
+        <bk-facts>
+            <bk-facts-item label=${t('table.address')}
+                ><bk-text mono variant="small">${host(project.url)}</bk-text></bk-facts-item
+            >
+            <bk-facts-item label=${t('table.database')}
+                ><bk-text mono variant="small">${project.database}</bk-text></bk-facts-item
+            >
+            <bk-facts-item label=${t('table.php')}
+                ><bk-text mono variant="small">${project.php}</bk-text></bk-facts-item
+            >
+        </bk-facts>
+    </bk-card>`;
 }
 
-/**
- * It stands between the name and the list, so its arrival would push the list
- * down under a reader already looking at it; its shape is fixed, so bars can
- * stand in it.
- */
+/** Its arrival would push the list down under a reader already looking at it. */
 function waitingCheckout(): TemplateResult {
-    return checkoutBlock({
-        name: html`<span class="branchery-checkout__name">${bar(0, 'branchery-waiting__title')}</span>`,
-        meta: bar(1),
-        php: bar(0),
-        database: bar(1),
-        address: bar(2),
-    });
+    return html`<bk-card>
+        <bk-text slot="eyebrow" variant="small" muted>${t('overview.checkout')}</bk-text>
+        <bk-lines slot="header">${bar()}${bar()}</bk-lines>
+        <bk-facts>
+            <bk-facts-item label=${t('table.address')}>${bar()}</bk-facts-item>
+            <bk-facts-item label=${t('table.database')}>${bar()}</bk-facts-item>
+            <bk-facts-item label=${t('table.php')}>${bar()}</bk-facts-item>
+        </bk-facts>
+    </bk-card>`;
 }
 
-interface Checkout {
-    name: TemplateResult;
-    meta: TemplateResult;
-    php: TemplateResult | string;
-    database: TemplateResult;
-    address: TemplateResult;
-}
-
-/**
- * Written once because the shape is the whole point of drawing it twice: kept
- * apart, the two drift the moment a fact is added to one of them.
- */
-function checkoutBlock(shown: Checkout): TemplateResult {
-    return html`
-        <div class="branchery-checkout">
-            <p class="sds-label">${t('overview.checkout')}</p>
-            <div class="branchery-checkout__body">
-                <div class="branchery-checkout__what">
-                    ${shown.name}
-                    <p class="branchery-checkout__meta">${shown.meta}</p>
-                </div>
-                <dl class="sds-facts branchery-checkout__facts">
-                    <dt>${t('table.php')}</dt>
-                    <dd>${shown.php}</dd>
-                    <dt>${t('table.database')}</dt>
-                    <dd>${shown.database}</dd>
-                    <dt>${t('table.address')}</dt>
-                    <dd>${shown.address}</dd>
-                </dl>
-            </div>
-        </div>`;
-}
-
-/**
- * Said only where there is a remote for the branch to be missing from: without
- * one it is true of every branch.
- */
-export function aboutBranch(branch: Branch): TemplateResult {
+export function branchRow(branch: Branch, create: (name: string) => void): TemplateResult {
+    // Said only where there is a remote to be missing from.
     const nowhere = !branch.onRemote && state.remotes.length > 0;
 
-    return html`${nowhere ? html`<span>${t('table.nowhere')}</span>` : nothing}${
-        branch.tip === null
-            ? nothing
-            : html`<span
-            class="branchery-list__tip">${branch.tip.subject} · ${branch.tip.sha}</span>`
-    }`;
+    return html`<tr>
+        <td>
+            <bk-lines>
+                <bk-cluster>
+                    <a data-row-link href="#/b/${encodeURIComponent(branch.name)}"
+                        ><bk-text variant="inherit" strong mono>${branch.name}</bk-text></a
+                    >
+                    ${nowhere ? chip(t('table.nowhere'), 'warning') : nothing}
+                </bk-cluster>
+                ${
+                    branch.tip === null
+                        ? nothing
+                        : html`<bk-text variant="small" muted overflow="ellipsis">${branch.tip.subject}</bk-text>`
+                }
+            </bk-lines>
+        </td>
+        <td><bk-text variant="small" muted overflow="nowrap">${ago(branch.when)}</bk-text></td>
+        <td>
+            <bk-button
+                variant="ghost"
+                size="sm"
+                icon="add"
+                label=${t('table.worktreeOf', { branch: branch.name })}
+                @click=${() => create(branch.name)}
+            ></bk-button>
+        </td>
+    </tr>`;
 }
 
 /**
- * One line, cut off rather than wrapped -- five clauses joined by dots came to
- * four lines in every row. The subject is what a graph puts at every tip:
- * "[TASK] Register the event listeners by attribute" names a piece of work
- * faster than task/cleanup-and-docs does. Without its hash, which is a thing to
- * copy and not to scan.
+ * The subject names a piece of work faster than its branch does, and the branch
+ * is said only where the name of the worktree does not say it already.
  */
-function described(worktree: Worktree): TemplateResult {
-    return html`<span class="branchery-list__what">${worktree.branch}${
-        worktree.tip === null ? nothing : html` · ${worktree.tip.subject}`
-    }</span>`;
+function described(worktree: Worktree, always = false): TemplateResult {
+    const branch = always || slug(worktree.branch) !== worktree.name ? worktree.branch : '';
+
+    return html`<bk-text variant="small" muted overflow="ellipsis"
+        >${[branch, worktree.tip?.subject ?? ''].filter((part) => part !== '').join(' · ')}</bk-text
+    >`;
 }
 
-/**
- * Three counts of the same kind -- work that is somewhere it will not stay --
- * which is one movement of the eye rather than eleven sentences read to the
- * end. A quiet row says nothing: a dash in each is a column of dashes.
- */
-function outstanding(worktree: Worktree): TemplateResult | string {
+/** Counts of work that is somewhere it will not stay. A quiet row says nothing. */
+function outstanding(worktree: Worktree): TemplateResult | typeof nothing {
     const said = unsettled(worktree);
 
     return said.length === 0
-        ? ''
-        : html`${said.map((line) => html`<span class="branchery-list__count">${line}</span>`)}`;
+        ? nothing
+        : html`<bk-lines
+              >${said.map((line) => html`<bk-text variant="small" tabular muted overflow="nowrap">${line}</bk-text>`)}</bk-lines
+          >`;
 }
 
-/** The same counts where there is no column to hold them, joined into a line. */
-function settlement(worktree: Worktree): TemplateResult | typeof nothing {
-    const said = unsettled(worktree);
-
-    return said.length === 0 ? nothing : html`<span class="branchery-list__count">${said.join(' · ')}</span>`;
+/** The same counts where there is no column to hold them. */
+function counts(worktree: Worktree): TemplateResult[] {
+    return unsettled(worktree).map((line) => chip(line));
 }
 
 function unsettled(worktree: Worktree): string[] {
-    const said = [];
-    if (worktree.changes > 0) {
-        said.push(t('table.changes', { count: worktree.changes }));
-    }
-    if (worktree.ahead !== null && worktree.ahead > 0) {
-        said.push(t('table.unpushed', { count: worktree.ahead }));
-    }
-    if (worktree.behind !== null && worktree.behind > 0) {
-        said.push(t('table.behind', { count: worktree.behind }));
-    }
-
-    return said;
+    return [
+        ...(worktree.changes > 0 ? [t('table.changes', { count: worktree.changes })] : []),
+        ...((worktree.ahead ?? 0) > 0 ? [t('table.unpushed', { count: worktree.ahead ?? 0 })] : []),
+        ...((worktree.behind ?? 0) > 0 ? [t('table.behind', { count: worktree.behind ?? 0 })] : []),
+    ];
 }

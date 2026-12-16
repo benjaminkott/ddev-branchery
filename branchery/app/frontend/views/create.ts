@@ -10,11 +10,11 @@
  */
 
 import { html, nothing, render, type TemplateResult } from 'lit';
-import type { SdsSelect } from '@typo3/soul-frontend';
 import type { JobHandlers, Preview } from '../types.js';
 import { api } from '../api.js';
 import { isBranchName, maybe, slug } from '../dom.js';
 import { errorSentence, reportError, state, t } from '../state.js';
+import { choice, valueOf } from './controls.js';
 import { runFlow, type Flow, type FlowStep, type StepControl } from './wizard.js';
 import { bar } from './waiting.js';
 
@@ -136,9 +136,6 @@ export function openCreate(handlers: CreateHandlers, branch = ''): void {
  * stop whose whole content is "now pick one of these" is a click that buys
  * nothing. Where there is no branch to check out the answer is greyed with the
  * reason in its place, rather than taken away.
- *
- * The markup is written out rather than handed to `sds-radio`, which takes its
- * answers as data: an answer carrying a list of its own is not a string.
  */
 function modeStep(answers: Answers): FlowStep {
     return {
@@ -153,53 +150,28 @@ function modeStep(answers: Answers): FlowStep {
             }
 
             const draw = (): void => {
-                // A radio's answer cannot be offered and refused at once, so a project
-                // with every branch already checked out is not shown the answer it cannot
-                // give: the set says why under its own legend instead.
-                //
-                // Its legend is the question the stop already asks in its title, said and
-                // not drawn: an empty legend leaves the set nameless.
-                //
-                // What the first answer needs stands under the set rather than under the
-                // answer itself: the element draws its choices as one set.
                 render(
-                    html`
-                    <sds-radio
-                        legend=${t('step.mode.heading')}
-                        legend-said-only
-                        name="createMode"
-                        hint=${offered ? '' : t('mode.branchNone')}
-                        value=${answers.mode}
-                        .choices=${[
-                            ...(offered
-                                ? [{ label: t('mode.branch'), value: 'branch', hint: t('mode.branchHint') }]
-                                : []),
-                            { label: t('mode.fork'), value: 'fork', hint: t('mode.forkHint') },
-                        ]}
-                        @sds-change=${(event: CustomEvent<string>) => {
-                            answers.mode = event.detail === 'branch' ? 'branch' : 'fork';
-                            // The two modes ask for a branch in opposite directions, so an
-                            // answer given under the other one is not an answer to this.
-                            answers.branch = '';
-                            draw();
-                        }}></sds-radio>
-                    <div class="branchery-choice-detail" ?hidden=${answers.mode !== 'branch'}>
-                        <div class="branchery-choice-find">
-                            <sds-field
-                                label=${t('field.branch')}
-                                value=${answers.branch === '' ? t('field.branchFilter') : answers.branch}
-                                ?filled=${answers.branch !== ''}
-                                @sds-input=${(event: CustomEvent<string>) => {
-                                    answers.branch = event.detail.trim();
-                                    draw();
-                                }}></sds-field>
-                            <span class="branchery-choice-count"
-                                  >${t('overview.branches', { count: state.branches.length })}</span>
-                        </div>
-                        <div class="branchery-picklist">${branches(answers, draw)}</div>
-                        <sds-note tone="error" ?hidden=${malformed(answers.branch) === ''}
-                                  body=${malformed(answers.branch)}></sds-note>
-                    </div>`,
+                    html`${
+                        offered
+                            ? choice(
+                                  [
+                                      { value: 'branch', label: t('mode.branch'), hint: t('mode.branchHint') },
+                                      { value: 'fork', label: t('mode.fork'), hint: t('mode.forkHint') },
+                                  ],
+                                  answers.mode,
+                                  (value) => {
+                                      answers.mode = value as Mode;
+                                      // The two modes ask for a branch in opposite directions, so an
+                                      // answer given under the other one is not an answer to this.
+                                      answers.branch = '';
+                                      draw();
+                                  },
+                                  t('step.mode.legend'),
+                              )
+                            : html`<bk-alert tone="info" variant="soft">${t('mode.branchNone')}</bk-alert>
+                                  <bk-text>${t('mode.forkHint')}</bk-text>`
+                    }
+                    ${answers.mode === 'branch' ? picking(answers, draw) : nothing}`,
                     body,
                 );
                 control.update();
@@ -211,30 +183,49 @@ function modeStep(answers: Answers): FlowStep {
 }
 
 /**
- * A name that is one of the branches is a pick, not a filter: narrowing the
- * list to the one just clicked would take the others away at the moment the
- * reader might want them back.
+ * Typed or picked, and both are the same answer. A name that is one of the
+ * branches is a pick, not a filter: narrowing the list to the one just clicked
+ * would take the others away when the reader might want them back.
  */
-function branches(answers: Answers, draw: () => void): TemplateResult | TemplateResult[] {
+function picking(answers: Answers, draw: () => void): TemplateResult {
     const needle = answers.branch.toLowerCase();
-    const names = state.branches.map((branch) => branch.name);
-    const matches = names.includes(answers.branch)
-        ? names
-        : names.filter((branch) => branch.toLowerCase().includes(needle));
+    const picked = state.branches.some((branch) => branch.name === answers.branch);
+    const matches = picked
+        ? state.branches
+        : state.branches.filter((branch) => branch.name.toLowerCase().includes(needle));
+    const answer = (event: Event): void => {
+        answers.branch = valueOf(event).trim();
+        draw();
+    };
 
-    if (matches.length === 0) {
-        return html`<p class="branchery-picklist__empty">${t('step.branch.noMatch')}</p>`;
-    }
-
-    return matches.map(
-        (branch) => html`
-        <button type="button" class="branchery-picklist__item"
-                aria-pressed=${String(branch === answers.branch)}
-                @click=${(): void => {
-                    answers.branch = branch;
-                    draw();
-                }}>${branch}</button>`,
-    );
+    return html`<bk-input-text
+            type="search"
+            icon="search"
+            mono
+            clearable
+            label=${t('field.branch')}
+            placeholder=${t('field.branchFilter')}
+            error=${malformed(answers.branch)}
+            .value=${answers.branch}
+            @input=${answer}
+            @change=${answer}
+        ></bk-input-text>
+        ${
+            matches.length === 0
+                ? html`<bk-text muted>${t('step.branch.noMatch')}</bk-text>`
+                : html`<bk-surface bordered class="branchery-picklist"
+                      ><bk-listbox
+                          aria-label=${t('overview.branches', { count: state.branches.length })}
+                          .value=${picked ? answers.branch : ''}
+                          .options=${matches.map((branch) => ({
+                              value: branch.name,
+                              label: branch.name,
+                              description: branch.tip?.subject ?? '',
+                          }))}
+                          @change=${answer}
+                      ></bk-listbox
+                  ></bk-surface>`
+        }`;
 }
 
 /** The other way round: a branch that does not exist yet, and where it starts. */
@@ -252,36 +243,44 @@ function forkStep(answers: Answers): FlowStep {
             const draw = (): void => {
                 render(
                     html`
-                    ${
-                        /* Caption, control and hint are one element: a caption is what turns a
-                          bare field into a field in a form. The placeholder is the field's
-                          value until somebody types, so it is stated on every draw and comes
-                          back the moment the field is emptied. */ ''
-                    }
-                    <sds-field
-                        field-id="newBranch"
-                        caption=${t('field.newBranch')}
-                        value=${answers.branch === '' ? t('field.newBranchPlaceholder') : answers.branch}
-                        ?filled=${answers.branch !== ''}
-                        @sds-input=${(event: CustomEvent<string>) => {
-                            answers.branch = event.detail.trim();
+                    <bk-input-text
+                        id="newBranch"
+                        mono
+                        label=${t('field.newBranch')}
+                        placeholder=${t('field.newBranchPlaceholder')}
+                        error=${refusable(answers.branch)}
+                        .value=${answers.branch}
+                        @input=${(event: Event) => {
+                            answers.branch = valueOf(event).trim();
                             draw();
-                        }}></sds-field>
-                    ${source(answers)}
-                    <sds-field
-                        field-id="base"
-                        caption=${t('field.base')}
+                        }}
+                    ></bk-input-text>
+                    <bk-select
+                        label=${t('field.branchFrom')}
+                        .value=${answers.from}
+                        @change=${(event: Event) => {
+                            answers.from = valueOf(event);
+                        }}
+                    >
+                        <option value="">${t('field.branchFromProject', { branch: state.branch })}</option>
+                        ${state.worktrees.map(
+                            (worktree) => html`<option value=${worktree.name}>${worktree.name}</option>`,
+                        )}
+                    </bk-select>
+                    <bk-input-text
+                        id="base"
+                        mono
+                        optional
+                        label=${t('field.base')}
                         hint=${t('field.baseHint')}
-                        value=${answers.base === '' ? t('field.basePlaceholder') : answers.base}
-                        ?filled=${answers.base !== ''}
-                        @sds-input=${(event: CustomEvent<string>) => {
-                            answers.base = event.detail.trim();
+                        placeholder=${t('field.basePlaceholder')}
+                        error=${malformedBase(answers.base)}
+                        .value=${answers.base}
+                        @input=${(event: Event) => {
+                            answers.base = valueOf(event).trim();
                             draw();
-                        }}></sds-field>
-                    <sds-note tone="error" ?hidden=${refusable(answers.branch) === ''}
-                              body=${refusable(answers.branch)}></sds-note>
-                    <sds-note tone="error" ?hidden=${malformedBase(answers.base) === ''}
-                              body=${malformedBase(answers.base)}></sds-note>`,
+                        }}
+                    ></bk-input-text>`,
                     body,
                 );
                 control.update();
@@ -290,23 +289,6 @@ function forkStep(answers: Answers): FlowStep {
             draw();
         },
     };
-}
-
-/** Without a choice the project checkout applies. */
-function source(answers: Answers): SdsSelect {
-    const select = document.createElement('sds-select') as SdsSelect;
-    select.caption = t('field.branchFrom');
-    select.options = [
-        { label: t('field.branchFromProject', { branch: state.branch }), value: '' },
-        ...state.worktrees.map((worktree) => ({ label: worktree.name, value: worktree.name })),
-    ];
-    select.value = answers.from;
-    select.filled = true;
-    select.addEventListener('sds-change', (event) => {
-        answers.from = (event as CustomEvent<string>).detail;
-    });
-
-    return select;
 }
 
 /**
@@ -422,7 +404,7 @@ function drawReview(
     // word there read as an answer.
     const php =
         seen === undefined
-            ? bar(2)
+            ? bar()
             : seen === null
               ? from
                   ? from.php
@@ -431,47 +413,42 @@ function drawReview(
 
     render(
         html`
-        <div class="branchery-preview">
-            <dl>
-                <dt>${t('preview.branch')}</dt>
-                <dd><code class="sds-mono">${answers.branch}</code></dd>
-                ${
-                    answers.mode === 'fork' && answers.base !== ''
-                        ? html`<dt>${t('preview.base')}</dt>
-                              <dd><code class="sds-mono">${answers.base}</code></dd>`
-                        : nothing
-                }
-                <dt>${t('preview.directory')}</dt>
-                <dd><code class="sds-mono">.worktrees/${derivedName()}</code></dd>
-                <dt>${t('preview.address')}</dt>
-                <dd><code class="sds-mono">https://${slug(derivedName())}.${state.tld}</code></dd>
-                <dt>${t('preview.database')}</dt>
-                <dd>${database}</dd>
-                <dt>${t('preview.php')}</dt>
-                <dd>${php}</dd>
-            </dl>
-        </div>
+        <bk-facts layout="rows">
+            ${fact(t('preview.branch'), answers.branch)}
+            ${answers.mode === 'fork' && answers.base !== '' ? fact(t('preview.base'), answers.base) : nothing}
+            ${fact(t('preview.directory'), `.worktrees/${derivedName()}`)}
+            ${fact(t('preview.address'), `https://${slug(derivedName())}.${state.tld}`)}
+            <bk-facts-item label=${t('preview.database')}>${database}</bk-facts-item>
+            <bk-facts-item label=${t('preview.php')}>${php}</bk-facts-item>
+        </bk-facts>
         ${
-            /* What the operation would say at its first step, said before the
-              press. In the register of a warning, because that is what the
-              operation makes of them -- this is the chance to not press at all. */
-            (seen?.warnings ?? []).map((warning) => html`<sds-note tone="warn" body=${warning}></sds-note>`)
+            /* What the operation would say at its first step, said while there is
+              still the chance to not press at all. */
+            (seen?.warnings ?? []).map((warning) => html`<bk-alert tone="warning" variant="soft">${warning}</bk-alert>`)
         }
-        <sds-field
-            field-id="name"
-            caption=${t('field.nameOverride')}
+        <bk-input-text
+            id="name"
+            mono
+            optional
+            label=${t('field.nameOverride')}
             hint=${t('field.namePlaceholder')}
-            value=${answers.name === '' ? slug(answers.branch) : answers.name}
-            ?filled=${answers.name !== ''}
-            @sds-input=${(event: CustomEvent<string>) => {
-                answers.name = event.detail.trim();
+            placeholder=${slug(answers.branch)}
+            error=${trouble}
+            .value=${answers.name}
+            @input=${(event: Event) => {
+                answers.name = valueOf(event).trim();
                 drawReview(answers, derivedName, nameTrouble, body, control);
                 foreseeLater(answers, derivedName, nameTrouble, body, control);
-            }}></sds-field>
-        ${trouble === '' ? nothing : html`<sds-note tone="error" body=${trouble}></sds-note>`}`,
+            }}
+        ></bk-input-text>`,
         body,
     );
     control.update();
+}
+
+/** An identifier, set as one. */
+function fact(label: string, value: string): TemplateResult {
+    return html`<bk-facts-item label=${label}><bk-text variant="small" mono>${value}</bk-text></bk-facts-item>`;
 }
 
 async function create(answers: Answers, expected: string, handlers: CreateHandlers): Promise<void> {

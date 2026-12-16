@@ -8,10 +8,9 @@ a person or an agent, the rules are the same.
 **Anything that changes what the interface shows is looked at before it is
 called done.** Not "the types check and the bundle built" -- looked at, in a
 browser, in the state the change is about. A list whose rows had one cell fewer
-than its head collapsed a column to a single character, and `--border-hairline`
-is a *width* in Soul, so three borders written as `1px solid
-var(--border-hairline)` never drew at all. Both typechecked, built cleanly, and
-were obvious in the first screenshot.
+than its head collapsed a column to a single character, and a border written
+with a token that names a width and not a colour never drew at all. Both
+typechecked, built cleanly, and were obvious in the first screenshot.
 
 **Ask what is running before starting anything.**
 
@@ -45,7 +44,7 @@ on beside the application.
 
 What the check has to cover:
 
-- **Both themes.** The palette is Soul's and both are one toggle away. A colour
+- **Both themes.** Both are one toggle away. A colour
   that only works in one of them is the classic broken artifact.
 - **The state the change is about**, not only the happy one: a failed operation,
   an empty list, a name three times too long.
@@ -284,15 +283,6 @@ breaking it:
   either leaves its own text standing beside the template's or takes nodes away
   the renderer still believes in. Emptying goes through it too:
   `render(nothing, element)`, not `replaceChildren()`.
-- **A word inside a control of the system is written by the control.** Soul's
-  button takes its label out of the element and puts it inside the button it
-  draws, so written again the word goes where nothing reads it and the button
-  keeps the one it was first drawn with -- while the attributes of that same
-  element update perfectly, which is why it is found by reading the page in
-  another language and by nothing else. A label that can change is wrapped in
-  `saying()`, which makes the word the identity of the control: a different word
-  is a different element, drawn rather than written into. A count in a label
-  needs it as much as a language does.
 - **A page the reader goes to takes the focus.** Nothing about the document
   changes when an address here does, so the focus stays on a row that is gone
   and the browser hands it to the body: whoever reads with a keyboard is then at
@@ -306,42 +296,48 @@ patches what it drew.
 
 ## The design system is the system
 
-The interface is Soul's, not its own: colours, type, spacing and every control
-come from the
-[Soul Design System](https://typo3.github.io/soul-design-system/frontend/index.html),
-and what lives in `frontend/app.css` is the arrangement between them.
+The interface is drawn with [@bk2k/ui](https://www.npmjs.com/package/@bk2k/ui):
+colours, type, spacing and every control come from there, and what lives in
+`frontend/app.css` is the arrangement between them. How an element is used is
+in its package, `node_modules/@bk2k/ui/USAGE.md`.
 
+- **A gap is closed in the library.** Where an element cannot do what a page
+  needs, the element learns it there and this repository takes the release. A
+  rule here that reaches into one is a workaround the next release breaks.
 - **Never a colour literal.** Not a hex, not an `rgb()`, not a named colour -- a
   token, and where none fits, the honest answer is a token, not a local value.
-  The same goes for spacing and type.
-- **One accent, three places.** `--accent` belongs to the active navigation
-  item, the shell prompt and the pipe in the wordmark. A fourth use makes those
-  three stop meaning anything -- so the step being worked on is drawn in the ink
-  of the page and told by its movement.
-- **The `sds-` namespace is Soul's.** What belongs to this interface is
-  `branchery-`, with `__` for the parts of a block and `--` for its variants;
-  transient state is `.is-*`, which is Soul's own spelling for it.
-- **A component is steered through its own tokens.** `--sds-btn-fill` on the
-  button, not a rule that redraws what the button draws. The few places that do
-  reach into what Soul renders say in a comment what they could not get any
-  other way -- and every one of them is a candidate for a bug report there.
+  The same goes for spacing and type. The accent in `:root` is the one
+  exception, being what is this interface's own.
+- **The accent is for what matters most.** The one primary action of a page, the
+  active navigation item, the commits that are the branch's own. Where a page
+  has two primary buttons, it has none.
+- **The `bk-` namespace is the library's.** What belongs to this interface is
+  `branchery-`, with `__` for the parts of a block and `--` for its variants.
+- **What is not imported is not there.** `frontend/ui.ts` names every element,
+  icon and catalog the interface draws, and the bundle holds those and nothing
+  else. One that is missing draws nothing and throws nothing: the console says
+  so, which is why the page checks read it. The English catalog comes first,
+  because an element speaks the moment it is defined.
 - **The default size is the size.** Reaching for `sm` on buttons, fields and
-  dropdowns because a surface feels full makes the page small and hard to read;
-  the crowding it was meant to answer is a layout that wants fixing instead.
+  menus because a surface feels full makes the page small and hard to read; the
+  crowding it was meant to answer is a layout that wants fixing instead. An
+  action inside a row or a card is the exception.
 - **There is a floor, and below it nothing is drawn.** `light-dark()`, `:has()`
   and nesting are used without fallbacks, because a fallback for one of them
   would be the only thing left standing.
-- **`soul-boot.js` loads before the stylesheets.** It is what remembers the
-  reader's mode, and it has to have set it before the first paint -- see
-  `public/index.html`, where the order is deliberate.
+- **The theme is set before the stylesheets.** The script in
+  `public/index.html` puts the reader's mode on the document before the first
+  paint, and the order there is deliberate.
 
-`npm run build:soul` copies the system into `public/soul/`; nothing there is
-edited by hand.
+`npm run build:ui` copies the tokens and the fonts into `public/ui/`; nothing
+there is edited by hand.
 
 ## The manual is a site, not a page of the application
 
 The documentation is reStructuredText under `branchery/docs/`, rendered by
-phpDocumentor's guides wearing Soul's own theme and published as a site of its
+phpDocumentor's guides wearing the theme of the
+[Soul Design System](https://typo3.github.io/soul-design-system/frontend/index.html)
+and published as a site of its
 own. `index.rst` is the product page; the toctree under it is the manual.
 
 ```bash

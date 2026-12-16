@@ -52,12 +52,12 @@ const TYPES = {
 };
 
 /**
- * Soul and the translations are published into public/ by the build. Only what
+ * What @bk2k/ui ships and the translations are published into public/ by the build. Only what
  * is missing is written, so a checkout that has been built stays untouched.
  */
 async function ensurePublished() {
     for (const [file, script] of [
-        ['soul/soul.js', 'sync-soul.mjs'],
+        ['ui/tokens.css', 'sync-ui.mjs'],
         ['translations/index.json', 'sync-translations.mjs'],
     ]) {
         if (await exists(join(publicDir, file))) {
@@ -80,6 +80,8 @@ async function watchBundle() {
             entryPoints: ['frontend/app.ts'],
             format: 'esm',
             target: 'es2022',
+            // As the build has them -- see frontend/ui.ts.
+            conditions: ['bk-static', 'bk-lang-de'],
             outfile: '.dev/app.js',
         }),
         esbuild.context({ ...shared, entryPoints: ['frontend/app.css'], outfile: '.dev/app.css' }),
@@ -191,7 +193,7 @@ async function page() {
     const html = await readFile(join(publicDir, 'index.html'), 'utf8');
     const badge =
         `<div style="position:fixed;inset:auto 1rem 1rem auto;z-index:9999;padding:.25rem .6rem;` +
-        `border-radius:99px;background:var(--status-warn);color:var(--text-on-accent);font:600 12px/1.6 system-ui,sans-serif;` +
+        `border-radius:99px;background:var(--bk-warning-solid);color:var(--bk-on-warning);font:600 12px/1.6 system-ui,sans-serif;` +
         `letter-spacing:.04em">MOCK API</div>`;
 
     return html.replace('</body>', `${badge}</body>`);

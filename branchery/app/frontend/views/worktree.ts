@@ -10,27 +10,27 @@
  */
 
 import { html, nothing, type TemplateResult } from 'lit';
-import type { SdsButton } from '@typo3/soul-frontend';
 import { api } from '../api.js';
-import { buildButton, buildWayOut, saying } from '../dom.js';
-import { reader } from '../rules/reading.js';
-import { busyWith, errorSentence, state, t } from '../state.js';
-import { aside, readInto } from '../rules/aside.js';
 import { onOperationEnded } from '../ended.js';
 import { type Action, actions, type Offer } from '../rules/actions.js';
-import type { Change, ChangeDiff, DiskUsage, JobHandlers, Worktree } from '../types.js';
-import { openEdit } from './edit.js';
+import { aside, readInto } from '../rules/aside.js';
+import { reader } from '../rules/reading.js';
+import { busyWith, errorSentence, state, t } from '../state.js';
+import type { Change, DiskUsage, JobHandlers, Worktree } from '../types.js';
 import { backTo } from './back.js';
-import { commitLog } from './commits.js';
-import { shownGroup } from './facts.js';
-import { summaryFacts } from './summary.js';
 import { closeChanges, onChangesClose, showChanges, shownChanges } from './changes.js';
-import { account, discard, provision, pull, remove, restore, sync } from './operations.js';
-import { fileList, keepDiff, type Shown, toggleFile } from './files.js';
-import { openRebuild, type Rebuild } from './rebuild.js';
-import { waiting } from './waiting.js';
+import { commitLog } from './commits.js';
+import { card, lastError, trouble as said, wayOut } from './controls.js';
+import { openEdit } from './edit.js';
+import { shownGroup } from './facts.js';
+import { type Answer, type Diffs, fileList } from './files.js';
 import { pastOf } from './history.js';
+import { account, discard, pull, remove, restore } from './operations.js';
+import { askRebuild } from './rebuild.js';
+import { marks } from './rows.js';
+import { summaryFacts } from './summary.js';
 import { View } from './view.js';
+import { waiting } from './waiting.js';
 
 export type WorktreeHandlers = JobHandlers;
 
@@ -43,13 +43,15 @@ interface Files {
      * says the list has stopped being about it.
      */
     count: number;
-    list: Shown<Change[]>;
+    list: Answer<Change[]>;
+    /** Whether they are on the screen. */
+    open: boolean;
     all: boolean;
-    diffs: Map<string, Shown<ChangeDiff>>;
+    diffs: Diffs;
 }
 
 function fresh(name: string): Files {
-    return { name, count: 0, list: { read: null, trouble: '', open: false }, all: false, diffs: new Map() };
+    return { name, count: 0, list: { read: null, trouble: '' }, open: false, all: false, diffs: new Map() };
 }
 
 export class WorktreeView extends View {
@@ -89,20 +91,12 @@ export class WorktreeView extends View {
         () => this.requestUpdate(),
     );
 
-    private bar: {
-        key: string;
-        doing: SdsButton[];
-        undoing: SdsButton[];
-        beside: SdsButton[];
-        held: Set<SdsButton>;
-    } | null = null;
-
     protected override arrived(): void {
         // The dialog is the reader's to close. What it leaves behind is the page's
         // business: the flag that puts it back on the screen at the next draw.
         this.untilLeft(
             onChangesClose(() => {
-                this.files.list.open = false;
+                this.files.open = false;
                 this.requestUpdate();
             }),
         );
@@ -133,7 +127,7 @@ export class WorktreeView extends View {
             const open = shownChanges() === name;
             this.files = fresh(open ? name : '');
             if (open) {
-                this.files.list.open = true;
+                this.files.open = true;
                 void this.readChanges(name);
             }
         }
@@ -187,200 +181,255 @@ export class WorktreeView extends View {
      * after the page is drawn and out of the same state.
      */
     override updated(): void {
-        if (this.files.name === this.name && this.files.list.open) {
+        if (this.files.name === this.name && this.files.open) {
             showChanges(this.name, t('table.uncommitted'), this.changeList(this.name));
         }
     }
 
     /**
-     * Bands down the page and nothing of our own holding them: the head, what the
-     * worktree stands at, what is settled about it, what is on its branch, and what
-     * has been done to it. The quiet ones alternate, which is what tells a reader
-     * where one subject ends without a rule being drawn.
+     * What is being worked on beside what is only looked up: the commits and the
+     * history move with every visit, the addresses and the facts are read off at
+     * the side.
      */
     private page(worktree: Worktree): TemplateResult {
         const busy = busyWith(worktree.name);
 
-        return html`
-      <div class="sds-bands">
-        <section class="sds-band">
-            ${state.error === '' ? nothing : html`<sds-note tone="error" body=${state.error}></sds-note>`}
+        return html`<bk-grid cols="1">
+            ${lastError()} ${this.head(worktree, busy !== undefined)} ${this.notes(worktree, busy)}
+            <bk-grid ratio="3:2" align="start">
+                <bk-grid cols="1">
+                    ${this.commitList(worktree)} ${card(t('detail.history'), this.past.draw(worktree.name))}
+                </bk-grid>
+                <bk-stack
+                    >${summaryFacts(
+                        worktree,
+                        {
+                            value: this.usage.of(worktree.name),
+                            trouble: this.usage.trouble(worktree.name),
+                        },
+                        this.accountPress(worktree, busy !== undefined),
+                    ).map(shownGroup)}</bk-stack
+                >
+            </bk-grid>
+        </bk-grid>`;
+    }
+
+    private head(worktree: Worktree, busy: boolean): TemplateResult {
+        return html`<bk-page-header>
             ${backTo(t('detail.back'), '#/')}
+            <span slot="heading">${worktree.name}</span>
+            <bk-cluster slot="badges">${busy ? nothing : marks(worktree)}</bk-cluster>
+            ${worktree.tip?.subject ?? worktree.branch}
             ${
-                /* The name, and at the far end of its line the doors into the running
-                  site: a reader who came to look at the thing itself came for those. */ ''
+                /* On the project and not on every worktree: the remote is the same
+                  for all of them. */
+                worktree.isProject && state.repository !== null
+                    ? wayOut(state.repository, t('detail.repository'), 'actions')
+                    : nothing
             }
-            <div class="sds-row">
-                <h1 class="sds-h2">
-                    <span class="sds-mono">${worktree.name}</span>
-                    ${
-                        worktree.ready
-                            ? worktree.incomplete
-                                ? html`<sds-badge label=${t('table.unfinished')} tone="warn"></sds-badge>`
-                                : nothing
-                            : html`<sds-badge label=${t('table.unbuilt')} tone="warn"></sds-badge>`
-                    }
-                </h1>
-                <span class="sds-row sds-row__end">
-                    ${
-                        /* The site and its entry points are not here: each of them
-                          stands in the row of facts that states its address, which is
-                          where a reader looking for one of three addresses looks. What
-                          is left are the places that have no address of their own on
-                          this page. */ ''
-                    }
-                    ${
-                        /* On the project and not on every worktree: the remote is the same
-                          for all of them, and a link that says the same thing on twelve
-                          pages is read on none. */
-                        worktree.isProject ? away(state.repository, t('detail.repository')) : nothing
-                    }
-                    ${away(worktree.review, t('detail.review'))}
-                    ${away(
-                        worktree.issue,
-                        worktree.issueId === null
-                            ? t('detail.issue')
-                            : t('detail.issueNumber', { id: worktree.issueId }),
-                    )}
-                </span>
-            </div>
+            ${worktree.review === null ? nothing : wayOut(worktree.review, t('detail.review'), 'actions')}
             ${
-                /* What can be done, in the row under the name -- the one row on the
-                  page that needs no heading to say what it is. */
-                worktree.isProject ? nothing : this.actionBar(worktree, busy !== undefined)
+                worktree.issue === null
+                    ? nothing
+                    : wayOut(
+                          worktree.issue,
+                          worktree.issueId === null
+                              ? t('detail.issue')
+                              : t('detail.issueNumber', { id: worktree.issueId }),
+                          'actions',
+                      )
             }
             ${
-                /* Something is being done to it: the row in the list said so and
-                  this page said nothing, so every press here was live and every one
-                  refused. It takes the place of the note that asks for a press. */
-                busy !== undefined ? busyNote(busy) : nothing
+                worktree.isProject
+                    ? nothing
+                    : actions(worktree)
+                          .doing.filter(daily)
+                          .map((offer) => this.button(offer, worktree, busy))
             }
-            ${
-                /* First of the two, because it is the older trouble: a worktree
-                  whose build never finished has nothing to be behind. */
-                worktree.incomplete && busy === undefined ? this.unfinishedNote(worktree) : nothing
-            }
-            ${
-                /* A state that asks for something carries the press that answers it:
-                  as a mark beside the name it would be a fact the reader has to match
-                  against five buttons themselves. */
-                worktree.stale && busy === undefined ? this.staleNote(worktree) : nothing
-            }
-        </section>
-
-        <section class="sds-band sds-band--quiet">
-            <h2 class="sds-h3">${t('detail.settled')}</h2>
-            <div class="sds-facts-set">${summaryFacts(
-                worktree,
-                {
-                    value: this.usage.of(worktree.name),
-                    trouble: this.usage.trouble(worktree.name),
-                },
-                // The row of buttons is built before this is drawn -- see
-                // actionBar() -- so what stands beside a group of facts is the same
-                // element and not a second one wearing the same word.
-                this.bar?.beside[0] ?? null,
-            ).map(shownGroup)}</div>
-        </section>
-
-        ${this.commitList(worktree)}
-
-        <section class="sds-band sds-band--quiet">
-            <h2 class="sds-h3">${t('detail.history')}</h2>
-            ${this.past.draw(worktree.name)}
-        </section>
-      </div>`;
+            <bk-button
+                slot="actions"
+                variant="solid"
+                tone="accent"
+                href=${worktree.url}
+                target="_blank"
+                icon-end="external"
+                >${t('table.openSite')}</bk-button
+            >
+            ${worktree.isProject ? nothing : this.menu(worktree, busy)}
+        </bk-page-header>`;
     }
 
     /**
-     * What is on this branch, newest first. "1 unpushed" is a count, and a count is
-     * the one thing nobody can act on: it takes the subject to know whether that
-     * commit is a fix worth pushing or the leftover of an afternoon.
-     *
-     * A block of its own and not a line among the facts, which stand in two narrow
-     * columns where a commit subject is an ellipsis with a date after it. What the
-     * remote has not is marked: that is the part the press beside it would drop.
+     * What is done every day stands in the row; what is decided once or takes
+     * something away is in the menu, where no hand lands on the way to something
+     * else. What the container would refuse says why it is held.
+     */
+    private menu(worktree: Worktree, busy: boolean): TemplateResult {
+        const plan = actions(worktree);
+        const inMenu = [...plan.doing.filter((offer) => !daily(offer)), ...plan.undoing];
+
+        return html`<bk-menu
+                slot="actions"
+                placement="bottom-end"
+                @select=${(event: Event) =>
+                    this.press((event as CustomEvent<{ value: string }>).detail.value as Action, worktree)}
+            >
+                <bk-button
+                    slot="trigger"
+                    icon="more-horiz"
+                    label=${t('table.actionsOf', { name: worktree.name })}
+                ></bk-button>
+                ${inMenu.map(
+                    (offer) =>
+                        html`<bk-menu-item
+                            value=${offer.action}
+                            icon=${offer.action === 'edit' ? 'tune' : offer.action === 'discard' ? 'undo' : 'delete'}
+                            tone=${offer.action === 'edit' ? 'neutral' : 'danger'}
+                            description=${offer.held === null ? nothing : t(offer.held)}
+                            ?disabled=${busy || offer.held !== null}
+                            >${t(`table.${offer.action}`)}</bk-menu-item
+                        >`,
+                )}
+            </bk-menu>`;
+    }
+
+    private button(offer: Offer, worktree: Worktree, busy: boolean): TemplateResult {
+        return html`<bk-button
+            slot="actions"
+            ?disabled=${busy}
+            disabled-reason=${offer.held === null ? nothing : t(offer.held)}
+            @click=${() => this.press(offer.action, worktree)}
+            >${t(`table.${offer.action}`, { branch: worktree.madeFor ?? '' })}</bk-button
+        >`;
+    }
+
+    private press(action: Action, worktree: Worktree): void {
+        const handlers = this.handlers;
+        switch (action) {
+            case 'restore':
+                return void restore(worktree, handlers);
+            case 'pull':
+                return void pull(worktree, handlers);
+            case 'account':
+                return void account(worktree, handlers);
+            case 'edit':
+                return openEdit(worktree);
+            case 'rebuild':
+                return askRebuild(worktree, handlers);
+            case 'discard':
+                return void discard(worktree, handlers, this.log.of(worktree.name));
+            case 'remove':
+                return void remove(worktree, handlers);
+        }
+    }
+
+    /** Beside the login it makes -- see summary.ts. */
+    private accountPress(worktree: Worktree, busy: boolean): TemplateResult | typeof nothing {
+        const offer = actions(worktree).beside[0];
+
+        return offer === undefined
+            ? nothing
+            : html`<bk-button
+                  slot="footer"
+                  size="sm"
+                  icon="person-add"
+                  ?disabled=${busy}
+                  @click=${() => this.press(offer.action, worktree)}
+                  >${t('table.account')}</bk-button
+              >`;
+    }
+
+    /** What is being done takes the place of what asks to be done. */
+    private notes(worktree: Worktree, busy: string | undefined): TemplateResult {
+        if (busy !== undefined) {
+            return html`<bk-alert live tone="info" variant="soft" heading=${t('detail.busyHeading')}
+                ><bk-spinner slot="icon"></bk-spinner>${t('detail.busy', { doing: busy })}</bk-alert
+            >`;
+        }
+
+        // The unfinished one first: a worktree whose build never ended has nothing
+        // to be behind.
+        return html`${
+            worktree.incomplete
+                ? this.asking('danger', t('detail.unfinishedHeading'), this.stopped(worktree), worktree)
+                : nothing
+        }${worktree.stale ? this.asking('warning', t('detail.staleHeading'), t('detail.stale'), worktree) : nothing}`;
+    }
+
+    /** A state that asks for something, with the press that answers it. */
+    private asking(tone: string, heading: string, body: string, worktree: Worktree): TemplateResult {
+        return html`<bk-alert tone=${tone} variant="soft" heading=${heading}
+            >${body}<bk-button slot="actions" size="sm" @click=${() => askRebuild(worktree, this.handlers)}
+                >${t('table.provision')}</bk-button
+            ></bk-alert
+        >`;
+    }
+
+    /** Where the build stopped, once the log that says so has been read. */
+    private stopped(worktree: Worktree): string {
+        const failed = this.past.lastFailed(worktree.name);
+        const at = failed === null ? null : this.past.stoppedIn(failed.id);
+
+        return at === null
+            ? t('detail.unfinished')
+            : t('detail.unfinishedAt', { no: at.no, step: at.step, reason: at.reason });
+    }
+
+    /**
+     * What is on this branch, newest first. "1 unpushed" is a count, and it takes
+     * the subject to know whether that commit is a fix worth pushing or the
+     * leftover of an afternoon.
      */
     private commitList(worktree: Worktree): TemplateResult | typeof nothing {
         const read = this.log.of(worktree.name);
         const trouble = this.log.trouble(worktree.name);
         if (trouble !== '') {
-            // A list that could not be read is not an empty list: silently absent, the
-            // block said the branch carried nothing.
-            return html`
-            <section class="sds-band">
-                <h2 class="sds-h3">${t('detail.commitsHeading')}</h2>
-                <sds-note tone="warn" body=${trouble}></sds-note>
-            </section>`;
+            return card(t('detail.commitsHeading'), said(trouble));
         }
         if (read !== null && read.commits.length === 0 && worktree.changes === 0) {
             return nothing;
         }
 
-        // Before the answer, the band is its own shape: the heading, what is
-        // uncommitted, and the table's head over bars at the height its rows will
-        // have. What it costs is a branch with no commits at all, where the band
-        // stands for a moment and then goes.
-        return html`
-        <section class="sds-band">
-            <h2 class="sds-h3">${t('detail.commitsHeading')}</h2>
-            ${
-                /* What the worktree has and has not put anywhere yet, first: the one
-                  line of this band about now rather than about what is behind. As the
-                  top row of the table, its files opened ten commits further down --
-                  a press whose answer appeared out of sight. */
-                worktree.changes === 0
-                    ? nothing
-                    : html`
-                <p class="branchery-uncommitted">
-                    <strong>${t('table.uncommitted')}
-                        <span class="sds-warn">${t('table.files', { count: worktree.changes })}</span></strong>
-                    ${this.showFiles(worktree.name)}
-                </p>`
-            }
-            ${this.log.body(worktree.name, (sha) => `#/w/${encodeURIComponent(worktree.name)}/c/${sha}`)}
-        </section>`;
+        return card(
+            t('detail.commitsHeading'),
+            this.log.body(
+                worktree.name,
+                (sha) => `#/w/${encodeURIComponent(worktree.name)}/c/${sha}`,
+                worktree.changes === 0 ? nothing : this.uncommitted(worktree),
+            ),
+        );
     }
 
-    /**
-     * A press and not a link: the list is read from the container when asked for,
-     * and the line it hangs under keeps saying what it said.
-     */
-    private showFiles(name: string): TemplateResult {
-        return html` ${saying(
-            t('detail.showFiles'),
-            html`<sds-button variant="ghost" @click=${() => this.openFiles(name)}>${t('detail.showFiles')}</sds-button>`,
-        )}`;
+    /** On the same line as the commits and over them: what will be the next one. */
+    private uncommitted(worktree: Worktree): TemplateResult {
+        return html`<bk-timeline-item
+            current
+            tone="attention"
+            heading=${t('table.uncommitted')}
+            description=${t('table.files', { count: worktree.changes })}
+            ><bk-cluster
+                ><bk-button size="sm" @click=${() => this.openFiles(worktree.name)}
+                    >${t('detail.showFiles')}</bk-button
+                ></bk-cluster
+            ></bk-timeline-item
+        >`;
     }
 
     private openFiles(name: string): void {
         if (this.files.name !== name) {
             this.files = fresh(name);
         }
-        this.files.list.open = true;
+        this.files.open = true;
         if (this.files.list.read === null) {
             void this.readChanges(name);
         }
         this.requestUpdate();
     }
 
-    private toggleDiff(name: string, path: string): void {
-        if (this.files.name !== name) {
-            return;
-        }
-        toggleFile(this.files.diffs, path, () => void this.readDiff(name, path));
-        this.requestUpdate();
-    }
-
-    /**
-     * On a surface of its own and not under the heading it hangs from: a dozen
-     * paths, any of which opens a diff, pushed the history off the bottom of the
-     * page. The change itself is the system's own element for one.
-     */
     private changeList(name: string): TemplateResult {
         const list = this.files.list;
         if (list.trouble !== '') {
-            return html`<sds-note tone="warn" body=${`${t('detail.changesFailed')} ${list.trouble}`}></sds-note>`;
+            return said(`${t('detail.changesFailed')} ${list.trouble}`);
         }
         if (list.read === null) {
             return waiting();
@@ -388,13 +437,18 @@ export class WorktreeView extends View {
         if (list.read.length === 0) {
             // The surface empties under the reader -- a commit in a terminal while it
             // stands open -- and an empty one says nothing about why.
-            return html`<p class="branchery-list__quiet">${t('detail.nothingUncommitted')}</p>`;
+            return html`<bk-text muted>${t('detail.nothingUncommitted')}</bk-text>`;
         }
 
         return fileList({
             files: list.read,
             diffs: this.files.diffs,
-            press: (path) => this.toggleDiff(name, path),
+            ask: (path) => {
+                // Emptied first, so a change asked for again says it is being read.
+                this.files.diffs.set(path, { read: null, trouble: '' });
+                this.requestUpdate();
+                void this.readDiff(name, path);
+            },
             all: this.files.all,
             showAll: () => {
                 this.files.all = true;
@@ -418,16 +472,14 @@ export class WorktreeView extends View {
         if (this.files.name !== worktree.name || this.files.count === worktree.changes) {
             return;
         }
-        if (!this.files.list.open) {
+        if (!this.files.open) {
             this.files = fresh('');
 
             return;
         }
         void this.readChanges(worktree.name);
-        for (const [path, shown] of this.files.diffs) {
-            if (shown.open) {
-                void this.readDiff(worktree.name, path);
-            }
+        for (const path of this.files.diffs.keys()) {
+            void this.readDiff(worktree.name, path);
         }
     }
 
@@ -439,7 +491,7 @@ export class WorktreeView extends View {
             async () => (await api.changes(name)).changes,
             () => this.files.name === name,
             (read, trouble) => {
-                this.files.list = { ...this.files.list, read, trouble };
+                this.files.list = { read, trouble };
             },
         );
     }
@@ -447,162 +499,9 @@ export class WorktreeView extends View {
     private async readDiff(name: string, path: string): Promise<void> {
         await this.reading(
             () => api.changeDiff(name, path),
-            // The file has to be open still, and not only the worktree: what was asked
-            // for is the change in one row of a list the reader closed.
-            () => this.files.name === name && this.files.diffs.has(path),
-            (read, trouble) => keepDiff(this.files.diffs, path, read, trouble),
+            () => this.files.name === name,
+            (read, trouble) => this.files.diffs.set(path, { read, trouble }),
         );
-    }
-
-    /**
-     * A build is made from a commit and the checkout goes on past it: what the
-     * addresses serve is then older than what is checked out, and nothing on the
-     * outside shows it -- it is found out through an error that makes no sense.
-     * It carries the press that answers it.
-     */
-    private staleNote(worktree: Worktree): TemplateResult {
-        return html`
-        <sds-note
-            tone="warn"
-            heading=${t('detail.staleHeading')}
-            body=${t('detail.stale')}
-            action=${t('table.provision')}
-            @sds-note-action=${() => openRebuild(worktree, (chosen) => this.rebuild(worktree, chosen))}></sds-note>`;
-    }
-
-    /**
-     * The one state nothing else shows: the dependencies are there, the address
-     * answers, the database exists, and somewhere after that the build stopped. It
-     * carries the press that finishes it.
-     */
-    private unfinishedNote(worktree: Worktree): TemplateResult {
-        const failed = this.past.lastFailed(worktree.name);
-        const stopped = failed === null ? null : this.past.stoppedIn(failed.id);
-
-        return html`
-        <sds-note
-            tone="warn"
-            heading=${t('detail.unfinishedHeading')}
-            body=${
-                stopped === null
-                    ? t('detail.unfinished')
-                    : t('detail.unfinishedAt', { no: stopped.no, step: stopped.step, reason: stopped.reason })
-            }
-            action=${t('table.provision')}
-            @sds-note-action=${() => openRebuild(worktree, (chosen) => this.rebuild(worktree, chosen))}></sds-note>`;
-    }
-
-    /**
-     * One row and no names over it: drawn as controls the presses are findable by
-     * being controls, and every one already says what it acts on. What takes
-     * something away is `danger` at the far end -- nothing a hand should land on
-     * while reaching for what is beside it.
-     *
-     * Bringing the branch up to date is offered only where there is somewhere to
-     * bring it from; the way back stands in its place while the checkout is on
-     * something else.
-     */
-    private actionBar(worktree: Worktree, busy: boolean): TemplateResult {
-        // Built by hand, so kept: an element built anew on every draw is one the
-        // renderer swaps out, and the button under the pointer went away whenever
-        // an answer or a poll redrew the page.
-        const key = JSON.stringify([worktree, state.language]);
-        if (this.bar?.key !== key) {
-            this.bar = { key, ...this.buildBar(worktree) };
-        }
-        // Nothing is live while something is being done to it. And what the
-        // container refuses on its own grounds is not offered as if it were not --
-        // the reason stands on the button.
-        for (const button of [...this.bar.doing, ...this.bar.undoing, ...this.bar.beside]) {
-            button.disabled = busy || this.bar.held.has(button);
-        }
-        const { doing, undoing } = this.bar;
-
-        return html`
-        <section class="sds-actions">
-            ${
-                /* A reader who is told the page rather than shown it gets nothing from
-                  "button, button", which is why the name is said and not drawn. */ ''
-            }
-            <h2 class="sds-said-only">${t('detail.actions')}</h2>
-            ${doing}
-            ${/* What cannot be taken back goes to the far end of the row. */ ''}
-            <span class="sds-row sds-row__end">${undoing}</span>
-        </section>`;
-    }
-
-    /**
-     * Which of them are offered and which are held is a decision, and it is
-     * offered() that makes it -- see there. What is left here is what each of
-     * them is as a control: the word on it, its weight, and what it sets going.
-     */
-    private buildBar(worktree: Worktree): {
-        doing: SdsButton[];
-        undoing: SdsButton[];
-        beside: SdsButton[];
-        held: Set<SdsButton>;
-    } {
-        const held = new Set<SdsButton>();
-        const make = (offer: Offer): SdsButton => {
-            const button = this.pressFor(offer.action, worktree);
-            if (offer.held !== null) {
-                // What the container refuses on its own grounds is not offered as if
-                // it were not -- the reason stands on the button.
-                held.add(button);
-                button.title = t(offer.held);
-            }
-
-            return button;
-        };
-        const plan = actions(worktree);
-
-        return {
-            doing: plan.doing.map(make),
-            undoing: plan.undoing.map(make),
-            beside: plan.beside.map(make),
-            held,
-        };
-    }
-
-    private pressFor(action: Action, worktree: Worktree): SdsButton {
-        const handlers = this.handlers;
-        switch (action) {
-            case 'restore':
-                return buildButton(
-                    t('table.restore', { branch: worktree.madeFor ?? '' }),
-                    'secondary',
-                    () => void restore(worktree, handlers),
-                );
-            case 'pull':
-                return buildButton(t('table.pull'), 'secondary', () => void pull(worktree, handlers));
-            case 'account':
-                return buildButton(t('table.account'), 'secondary', () => void account(worktree, handlers));
-            case 'edit':
-                return buildButton(t('table.edit'), 'secondary', () => openEdit(worktree));
-            case 'rebuild':
-                return buildButton(t('table.rebuild'), 'secondary', () =>
-                    openRebuild(worktree, (chosen) => this.rebuild(worktree, chosen)),
-                );
-            case 'discard':
-                return buildButton(
-                    t('table.discard'),
-                    'danger',
-                    () => void discard(worktree, handlers, this.log.of(worktree.name)),
-                );
-            case 'remove':
-                return buildButton(t('table.remove'), 'danger', () => void remove(worktree, handlers));
-        }
-    }
-
-    /** What the one press does, once the dialog has said which of the three. */
-    private rebuild(worktree: Worktree, chosen: Rebuild): void {
-        if (chosen.built) {
-            void provision(worktree.name, chosen.fresh, this.handlers);
-
-            return;
-        }
-
-        void sync(worktree, this.handlers);
     }
 
     private async readUsage(name: string): Promise<void> {
@@ -611,6 +510,11 @@ export class WorktreeView extends View {
 }
 
 customElements.define('branchery-worktree', WorktreeView);
+
+/** What is done every day, as against what is decided once. */
+function daily(offer: Offer): boolean {
+    return offer.action !== 'edit';
+}
 
 /** The project is a worktree here as everywhere else, and it is not in the list. */
 function worktreeNamed(name: string): Worktree | null {
@@ -627,40 +531,15 @@ function worktreeNamed(name: string): Worktree | null {
  */
 function missing(name: string): TemplateResult {
     if (!state.loading && !state.unreachable) {
-        return html`
-          <div class="sds-page">
-            <sds-note tone="warn" body=${t('detail.gone', { name })}></sds-note>
-            ${backTo(t('detail.back'), '#/')}
-          </div>`;
+        return html`<bk-empty-state icon="search-off" level="1" heading=${t('detail.gone', { name })}
+            ><bk-button slot="actions" icon="arrow-back" href="#/">${t('detail.back')}</bk-button></bk-empty-state
+        >`;
     }
 
-    return html`
-      <div class="sds-bands">
-        <section class="sds-band">
-            ${backTo(t('detail.back'), '#/')}
-            <div class="sds-row">
-                <h1 class="sds-h2"><span class="sds-mono">${name}</span></h1>
-            </div>
-            ${waiting()}
-        </section>
-      </div>`;
-}
-
-/**
- * The running site, its editing interface, the checkout in the editor, the
- * repository, the review, the issue: places one goes, as against the row under
- * them, which is what one does to the worktree. Drawn only where there is
- * somewhere to lead.
- */
-function away(url: string | null, label: string): TemplateResult | typeof nothing {
-    return url === null ? nothing : html`${buildWayOut(url, label)}`;
-}
-
-/** What is being done to it, in the place of what could be done. */
-function busyNote(doing: string): TemplateResult {
-    return html`
-        <sds-note
-            tone="info"
-            heading=${t('detail.busyHeading')}
-            body=${t('detail.busy', { doing })}></sds-note>`;
+    return html`<bk-grid cols="1">
+        <bk-page-header>
+            ${backTo(t('detail.back'), '#/')}<span slot="heading">${name}</span>
+        </bk-page-header>
+        ${waiting()}
+    </bk-grid>`;
 }

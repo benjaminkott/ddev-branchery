@@ -12,7 +12,7 @@
 
 import { html, nothing, type TemplateResult } from 'lit';
 import { api } from '../api.js';
-import { formatWhen, saying } from '../dom.js';
+import { formatWhen } from '../dom.js';
 import { reader } from '../rules/reading.js';
 import { errorSentence, state, t } from '../state.js';
 import { aside, readInto } from '../rules/aside.js';
@@ -21,6 +21,7 @@ import { backTo } from './back.js';
 import { commitLog } from './commits.js';
 import { type FactGroup, shownGroup, sinceBase } from './facts.js';
 import { openCreate } from './create.js';
+import { card, chip, lastError, trouble as said } from './controls.js';
 import { waiting } from './waiting.js';
 import { View } from './view.js';
 
@@ -56,88 +57,60 @@ export class BranchView extends View {
         const name = this.name;
         const branch = this.read.of(name);
 
-        return html`
-      <div class="sds-bands">
-        <section class="sds-band">
-            ${state.error === '' ? nothing : html`<sds-note tone="error" body=${state.error}></sds-note>`}
-            ${backTo(t('detail.back'), '#/')}
-            <div class="sds-row">
-                <h1 class="sds-h2">
-                    <span class="sds-mono">${name}</span>
-                    ${branch === null ? nothing : marks(branch)}
-                </h1>
-            </div>
-            ${branch === null ? this.beforeTheAnswer(name) : this.offer(branch)}
-        </section>
-        ${
-            branch === null
-                ? nothing
-                : html`
-            <section class="sds-band sds-band--quiet">
-                <h2 class="sds-h3">${t('detail.settled')}</h2>
-                <div class="sds-facts-set">${groups(branch).map(shownGroup)}</div>
-            </section>`
-        }
-        ${
-            /* Where the branch itself could not be read there is nothing to say
-              about its commits either, and the head above has said why. */
-            branch === null && this.read.trouble(name) !== '' ? nothing : this.commits(name)
-        }
-      </div>`;
-    }
-
-    /**
-     * A branch name in an address outlives the branch, so what is said is what the
-     * container said, under the name that was asked about.
-     */
-    private beforeTheAnswer(name: string): TemplateResult {
+        // Where the branch itself could not be read there is nothing to say about
+        // its commits either.
         const trouble = this.read.trouble(name);
 
-        return trouble === '' ? waiting() : html`<sds-note tone="warn" body=${trouble}></sds-note>`;
+        return html`<bk-grid cols="1">
+            ${lastError()}
+            <bk-page-header>
+                ${backTo(t('detail.back'), '#/')}
+                <span slot="heading">${name}</span>
+                ${branch === null ? nothing : marks(branch)}
+                ${branch?.tip == null ? nothing : html`${branch.tip.subject}`}
+                ${branch === null ? nothing : this.offer(branch)}
+            </bk-page-header>
+            ${
+                trouble !== ''
+                    ? said(trouble)
+                    : html`<bk-grid ratio="3:2" align="start">
+                          ${this.commits(name)}
+                          ${branch === null ? waiting() : html`<bk-stack>${groups(branch).map(shownGroup)}</bk-stack>`}
+                      </bk-grid>`
+            }
+        </bk-grid>`;
     }
 
     /**
-     * A branch reached from the list has no worktree by definition -- but an address
-     * outlives the list it was read in, and offering a second checkout of a branch
-     * that has one is offering an operation that will be refused.
+     * An address outlives the list it was read in, and offering a second checkout
+     * of a branch that has one is offering an operation that will be refused.
      */
     private offer(branch: BranchDetail): TemplateResult {
-        if (branch.worktree !== null) {
-            return html`
-            <p class="branchery-list__quiet">${t('detail.branchHasWorktree')}
-                <sds-link href=${`#/w/${encodeURIComponent(branch.worktree)}`}
-                          label=${branch.worktree}></sds-link></p>`;
-        }
-
-        return html`
-        <div class="sds-row">
-            ${saying(
-                t('nav.newWorktree'),
-                html`<sds-button variant="primary"
-                        @click=${() => openCreate(this.handlers, branch.name)}>${t('nav.newWorktree')}</sds-button>`,
-            )}
-        </div>`;
+        return branch.worktree === null
+            ? html`<bk-button
+                  slot="actions"
+                  variant="solid"
+                  tone="accent"
+                  icon="add"
+                  @click=${() => openCreate(this.handlers, branch.name)}
+                  >${t('nav.newWorktree')}</bk-button
+              >`
+            : html`<bk-button
+                  slot="actions"
+                  variant="solid"
+                  tone="accent"
+                  href=${`#/w/${encodeURIComponent(branch.worktree)}`}
+                  >${t('detail.branchHasWorktree', { name: branch.worktree })}</bk-button
+              >`;
     }
 
-    /**
-     * The same table the worktree's page draws, because it is the same reading; what
-     * differs is where a subject leads.
-     */
     private commits(name: string): TemplateResult {
         const trouble = this.log.trouble(name);
 
-        // The band is drawn before the answer is here, as the shape it will have:
-        // holding it back left the page one band tall until it arrived and then
-        // three.
-        return html`
-        <section class="sds-band">
-            <h2 class="sds-h3">${t('detail.commitsHeading')}</h2>
-            ${
-                trouble === ''
-                    ? this.log.body(name, (sha) => `#/b/${encodeURIComponent(name)}/c/${sha}`)
-                    : html`<sds-note tone="warn" body=${trouble}></sds-note>`
-            }
-        </section>`;
+        return card(
+            t('detail.commitsHeading'),
+            trouble === '' ? this.log.body(name, (sha) => `#/b/${encodeURIComponent(name)}/c/${sha}`) : said(trouble),
+        );
     }
 
     private async readBranch(name: string): Promise<void> {
@@ -153,17 +126,13 @@ customElements.define('branchery-branch', BranchView);
  */
 function marks(branch: BranchDetail): TemplateResult | typeof nothing {
     if (branch.merged) {
-        return html`<sds-badge label=${t('table.merged', { branch: state.project?.branch ?? state.branch })}
-                               tone="neutral"></sds-badge>`;
+        return chip(t('table.merged', { branch: state.project?.branch ?? state.branch }), 'success', 'badges');
     }
     if (branch.gone) {
-        return html`<sds-badge label=${t('table.gone')} tone="warn"></sds-badge>`;
-    }
-    if (!branch.onRemote && state.remotes.length > 0) {
-        return html`<sds-badge label=${t('table.nowhere')} tone="warn"></sds-badge>`;
+        return chip(t('table.gone'), 'neutral', 'badges');
     }
 
-    return nothing;
+    return !branch.onRemote && state.remotes.length > 0 ? chip(t('table.nowhere'), 'warning', 'badges') : nothing;
 }
 
 /** Where the branch stands, in the rows the worktree's page says the same in. */
