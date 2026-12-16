@@ -31,6 +31,7 @@ final readonly class Git
         private WorkingCopy $workingCopy,
         private Repository $repository,
         private Images $images,
+        private Copies $copies,
     ) {
     }
 
@@ -121,6 +122,22 @@ final readonly class Git
     public function finishedBranches(string $base): array
     {
         return $this->facts->finishedBranches($base);
+    }
+
+    public function refsDigest(): string
+    {
+        return $this->facts->refsDigest();
+    }
+
+    /**
+     * @param array<string, ?string> $branches each with the base written down for it
+     * @param list<string>           $bases
+     *
+     * @return ?list<string>
+     */
+    public function arrived(array $branches, array $bases): ?array
+    {
+        return $this->copies->arrived($branches, $bases, $this->defaultRemote());
     }
 
     /** @return array<string, WorktreeState> */

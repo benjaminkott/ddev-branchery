@@ -15,8 +15,10 @@ namespace App\Git;
  */
 final readonly class History
 {
-    public function __construct(private Runner $runner)
-    {
+    public function __construct(
+        private Runner $runner,
+        private Copies $copies,
+    ) {
     }
 
     /** A file at a ref, so a branch can be read before anything is created for it. */
@@ -170,15 +172,19 @@ final readonly class History
 
     /**
      * What the worktree's HEAD holds that no branch, tag or remote would once
-     * $branch is deleted -- what removing it takes along for good. Null where git
-     * cannot say.
+     * $branch is deleted, neither as it stands nor as a copy -- what removing it
+     * takes along for good. Null where git cannot say.
      */
     public function orphanedBy(string $name, ?string $branch): ?int
     {
         $exclude = $branch === null ? [] : ['--exclude=' . $branch];
-        $result = $this->runner->inWorktree($name, 'rev-list', '--count', 'HEAD', '--not', ...[...$exclude, '--branches', '--tags', '--remotes']);
+        $result = $this->runner->inWorktree($name, 'rev-list', 'HEAD', '--not', ...[...$exclude, '--branches', '--tags', '--remotes']);
+        if (!$result->isSuccessful()) {
+            return null;
+        }
+        $commits = $result->lines();
 
-        return $result->isSuccessful() && is_numeric($result->output) ? (int) $result->output : null;
+        return \count($commits) - \count($this->copies->elsewhere($name, $commits, $branch));
     }
 
     /**

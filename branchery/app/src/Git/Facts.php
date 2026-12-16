@@ -288,6 +288,14 @@ final class Facts
         )->output);
     }
 
+    /** Changes whenever a branch does, here or on any remote. Empty where git said nothing. */
+    public function refsDigest(): string
+    {
+        $tips = $this->branches()['tips'];
+
+        return $tips === [] ? '' : sha1(serialize($tips));
+    }
+
     /**
      * @return list<string>
      */
@@ -583,7 +591,7 @@ final class Facts
      * order, which no caller reads them in. Without a temporary directory the list
      * is walked one at a time, slow rather than silent.
      */
-    private const string SPREAD = <<<'SH'
+    public const string SPREAD = <<<'SH'
 
         spread() {
             each="$1"

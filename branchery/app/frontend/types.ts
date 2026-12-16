@@ -165,7 +165,7 @@ export interface BranchDetail extends Branch {
     upstream: string | null;
     ahead: number | null;
     behind: number | null;
-    /** Every commit of it is in the project's own branch. */
+    /** Every commit of it is in the project's own branch, by its hash. */
     merged: boolean;
     /** It tracked a remote branch and the remote has it no longer. */
     gone: boolean;

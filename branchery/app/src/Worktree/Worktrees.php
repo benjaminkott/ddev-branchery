@@ -7,6 +7,7 @@ namespace App\Worktree;
 use App\Config\Recipes;
 use App\Git\Git;
 use App\Git\Lineage;
+use App\Kept;
 use App\ManagedFiles;
 use App\Model\Branch;
 use App\Model\BranchDetail;
@@ -95,10 +96,63 @@ final readonly class Worktrees
             // The same reading the list does of every worktree at once, so what it
             // says here is word for word what the row says.
             $this->git->checkoutState($name),
-            $this->git->finishedBranches($this->git->currentBranch()),
+            $this->finished(),
             $trunks,
             $this->git->distances([$branch], $this->candidates($trunks)),
         );
+    }
+
+    /**
+     * Which branches are done with: merged into the project's own, gone from the
+     * remote, or arrived on the branch they were cut from.
+     *
+     * @return array{merged: list<string>, gone: list<string>}
+     */
+    private function finished(): array
+    {
+        $finished = $this->git->finishedBranches($this->git->currentBranch());
+
+        return [...$finished, 'merged' => [...$finished['merged'], ...$this->arrived()]];
+    }
+
+    /**
+     * Asked about every worktree at once, also for a page about one: what comes
+     * out holds until a branch moves, so it is written down for the next look.
+     *
+     * @return list<string>
+     */
+    private function arrived(): array
+    {
+        $bases = [$this->git->defaultBranch() ?? ''];
+        $cut = [];
+        // Not branchOf(): a detached checkout has commits its branch knows nothing of.
+        $branches = $this->git->worktreeBranches();
+        foreach ($this->names() as $name) {
+            $meta = $this->metadata($name);
+            $base = (string) ($meta['forkedFrom'] ?? '');
+            $base = $base === 'HEAD' ? '' : $base;
+            $bases[] = $base;
+            if (isset($branches[$name])) {
+                // Written down about the branch the worktree was made for, and no other.
+                $cut[$branches[$name]] = $base !== '' && $branches[$name] === ($meta['branch'] ?? null) ? $base : null;
+            }
+        }
+        $bases = array_values(array_unique(array_filter($bases, static fn (string $base): bool => $base !== '')));
+
+        $refs = $this->git->refsDigest();
+        $asked = $refs === '' ? null : sha1(serialize([$refs, $cut, $bases]));
+        $file = new Kept($this->project, $this->files, 'arrived');
+        $kept = $file->read();
+        if ($asked !== null && ($kept['asked'] ?? null) === $asked && is_array($kept['arrived'] ?? null)) {
+            return array_values(array_map(strval(...), $kept['arrived']));
+        }
+
+        $arrived = $this->git->arrived($cut, $bases);
+        if ($asked !== null && $arrived !== null) {
+            $file->write(['asked' => $asked, 'arrived' => $arrived]);
+        }
+
+        return $arrived ?? [];
     }
 
     /**
@@ -322,9 +376,7 @@ final readonly class Worktrees
     {
         $branches = $this->git->worktreeBranches();
         $states = $this->git->worktreeStates();
-        // Asked once for the repository: what is merged and what has lost its
-        // remote are properties of the branch list, not of any one checkout.
-        $finished = $this->git->finishedBranches($this->git->currentBranch());
+        $finished = $this->finished();
         // Every pair of branches, in one process.
         $trunks = $this->trunks();
         $candidates = $this->candidates($trunks);

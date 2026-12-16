@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Fake;
 
+use App\Git\Copies;
 use App\Git\Facts;
 use App\Git\Git;
 use App\Git\History;
@@ -29,14 +30,16 @@ final class Assembled
     public static function git(Project $project, WebContainer $web, Locks $locks): Git
     {
         $runner = new Runner($project, $web);
+        $copies = new Copies($project, $runner);
 
         return new Git(
             $runner,
             new Facts($project, $runner, new Kept($project, new ManagedFiles(0, 0), 'distances')),
-            new History($runner),
+            new History($runner, $copies),
             new WorkingCopy($runner),
             new Repository($project, $runner, $locks),
             new Images($runner, $project),
+            $copies,
         );
     }
 }

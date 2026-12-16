@@ -44,6 +44,41 @@ Moving commands are deliberately narrow. ``pull`` uses only a fast-forward,
 ``restore`` switches to the recorded branch, and ``discard`` is the explicitly
 destructive way to reset that branch to its upstream.
 
+..  _architecture-copies:
+
+Work under another hash
+=======================
+
+A rebase, a cherry-pick and a review server that writes its own commits all
+leave the work in the repository under a hash the branch has never seen. Before
+a removal calls a commit lost, and before a worktree is called not merged,
+Branchery therefore compares what the commits change. Two are the same only
+when their patches are, whitespace and binary files included. A shared
+Change-Id is no proof: a backport carries the one of its original, and what was
+merged can be a later version.
+
+Two different questions are answered this way:
+
+*Would removing it lose anything?*
+    A copy on any other branch or remote keeps the work. The branch that goes
+    with the worktree does not count.
+
+*Is it merged?*
+    Only the branch it was cut from counts, as the remote has it. A backport whose
+    patch is on the trunk is still open until its release branch has it. Where no
+    such branch was recorded, the nearest of the default branch and those other
+    worktrees were cut from is taken, and none where two are equally near.
+
+In doubt the branch stays. Merge commits and empty commits have no patch to
+compare, more than 200 commits are not compared, and a comparison git cannot
+make finds no copy. A branch the remote has under its own name is only merged by
+its commits being in the project's branch: a release branch looks like that, and
+one made of cherry-picks would otherwise read as merged into the trunk.
+
+What is *unpushed* stays a matter of hashes, and so does what ``discard`` drops:
+both are about how a branch stands to its upstream, not about whether the work
+is kept.
+
 ..  _architecture-records:
 
 Operation records

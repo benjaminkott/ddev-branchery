@@ -243,6 +243,34 @@ final readonly class GitOutput
     }
 
     /**
+     * A branch is there when a merge took it in, or when every commit of its own
+     * has a copy on its base -- one left over is work nobody has taken.
+     *
+     * @return list<string>
+     */
+    public static function arrivedOf(string $output): array
+    {
+        $arrived = $own = $copied = [];
+        foreach (explode("\n", $output) as $line) {
+            $parts = explode("\t", trim($line));
+            if ($parts[0] === 'merged' && \count($parts) === 2) {
+                $arrived[] = $parts[1];
+            } elseif ($parts[0] === 'own' && \count($parts) === 4) {
+                $own[] = [$parts[1], $parts[2], explode(' ', trim($parts[3]))];
+            } elseif ($parts[0] === 'copied' && \count($parts) === 3) {
+                $copied[$parts[1]][] = $parts[2];
+            }
+        }
+        foreach ($own as [$branch, $base, $commits]) {
+            if (array_diff($commits, $copied[$base] ?? []) === []) {
+                $arrived[] = $branch;
+            }
+        }
+
+        return $arrived;
+    }
+
+    /**
      * The two columns are the index and the working copy, and the reader is told
      * the one word that fits both; a rename is named by its new path.
      *

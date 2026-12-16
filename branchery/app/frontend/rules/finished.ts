@@ -7,7 +7,8 @@ import type { Worktree } from '../types.js';
 
 /**
  * Two signals, and a veto. Merged means every commit is in the project's own
- * branch, so letting it go loses nothing. Gone means the branch it tracked is
+ * branch or the one it was cut from, be it under another hash, so letting it go
+ * loses nothing. Gone means the branch it tracked is
  * off the remote -- what a squashed pull request leaves behind, almost always
  * finished, but offered and not assumed.
  *

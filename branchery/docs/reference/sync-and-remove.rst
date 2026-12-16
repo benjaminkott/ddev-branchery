@@ -72,7 +72,9 @@ Nothing that exists only in the worktree is lost unless ``--force`` says so
 (``{"force": true}`` through the API). Before anything is touched, a worktree
 with uncommitted changes is refused, and so is one on no branch whose commits
 no branch, tag or remote holds. A branch the removal would delete stays where
-commits on it are nowhere else, and the log says how to let go of it. The
+commits on it are nowhere else, and the log says how to let go of it. A commit
+that was rebased or cherry-picked onto another branch is kept there, under
+whatever hash — :ref:`architecture-copies` says how that is told. The
 question in the interface names what goes and sends ``force`` only for that.
 
 #.  **Removing database.** ``DROP DATABASE IF EXISTS branchery_<name>``.
@@ -91,6 +93,6 @@ question in the interface names what goes and sends ``force`` only for that.
     ``ddev describe`` block, and the worktree's operation history. Only the
     removal's own log stays, until the name is used again.
 
-The list offers finished worktrees — branches merged into the project's own,
-and branches deleted from the remote — for removal together, which is this
+The list offers finished worktrees — branches merged into the project's own or
+into the one they were cut from, and branches deleted from the remote — for removal together, which is this
 operation once per worktree. Nothing with uncommitted work in it is offered.

@@ -235,8 +235,11 @@ export function createWorld() {
                 name: 'feature-search-facets',
                 branch: 'feature/search-facets',
                 php: '8.3',
+                // Merged under another hash, so it tracks nothing and has a commit of its own.
                 merged: true,
-                base: { branch: 'main', own: 0, moved: 4 },
+                ahead: null,
+                behind: null,
+                base: { branch: 'main', own: 1, moved: 4 },
                 tip: { sha: '7a1b2c3', subject: '[FEATURE] Facets in the search result' },
             }),
             worktree({ name: 'bugfix-broken-redirects', branch: 'bugfix/broken-redirects', php: '8.3', changes: 4 }),

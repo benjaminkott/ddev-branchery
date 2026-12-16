@@ -29,7 +29,7 @@ A row carries a mark only where something about the worktree is remarkable.
     *not built*             the worktree has not been built yet; provision it
     *build unfinished*      a build stopped before its end; provision it again
     *dependencies changed*  what the build reads has changed since it was built; provision it again
-    *merged*                every commit is in the project's branch; the worktree can go
+    *merged*                its commits are in the project's branch or its base; the worktree can go
     *branch gone*           the remote has deleted the branch; the worktree can probably go
     ======================= ==============================================================================
 
@@ -130,7 +130,8 @@ the checkout has wandered onto.
 
 From the command line nothing is asked first, so nothing is lost either: a
 worktree with uncommitted changes is refused, and a branch holding commits that
-are nowhere else stays. ``--force`` removes both.
+are nowhere else stays. ``--force`` removes both. Commits merged or
+cherry-picked under another hash are not lost — see :ref:`architecture-copies`.
 
 ..  code-block:: bash
 

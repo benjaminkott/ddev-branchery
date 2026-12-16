@@ -383,7 +383,7 @@ final class WorktreeOperationsTest extends TestCase
             $this->wiring->worktrees->store('my-fix', ['branch' => 'my-fix', 'ownsBranch' => true]);
             $web = $this->wiring->web;
             $web->answer('rev-parse --abbrev-ref HEAD', 'my-fix');
-            $web->answer('rev-list --count HEAD --not --exclude=my-fix', '2');
+            $web->answer('rev-list HEAD --not --exclude=my-fix', "aaa111\nbbb222");
 
             $this->wiring->manager->remove('my-fix', $this->reporter(), $force);
 
@@ -425,7 +425,7 @@ final class WorktreeOperationsTest extends TestCase
     public static function workOnlyInTheCheckout(): iterable
     {
         yield 'uncommitted changes' => [['status --porcelain' => " M index.php\n?? notes.md"]];
-        yield 'commits on no branch' => [['rev-parse --abbrev-ref HEAD' => 'HEAD', 'rev-list --count' => '1']];
+        yield 'commits on no branch' => [['rev-parse --abbrev-ref HEAD' => 'HEAD', 'rev-list HEAD' => 'aaa111']];
     }
 
     /** What a removal is allowed to take is decided when the worktree is made. */

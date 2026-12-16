@@ -26,6 +26,7 @@ use App\Command\RestoreCommand;
 use App\Command\ShowJobCommand;
 use App\Command\SyncCommand;
 use App\Config\Recipes;
+use App\Git\Copies;
 use App\Git\Facts;
 use App\Git\Git;
 use App\Git\History;
@@ -206,15 +207,21 @@ final class Container
         ));
     }
 
+    public function gitCopies(): Copies
+    {
+        return $this->share(Copies::class, fn (): Copies => new Copies($this->project(), $this->gitRunner()));
+    }
+
     public function git(): Git
     {
         return $this->share(Git::class, fn (): Git => new Git(
             $this->gitRunner(),
             $this->gitFacts(),
-            new History($this->gitRunner()),
+            new History($this->gitRunner(), $this->gitCopies()),
             new WorkingCopy($this->gitRunner()),
             new Repository($this->project(), $this->gitRunner(), $this->locks()),
             new Images($this->gitRunner(), $this->project()),
+            $this->gitCopies(),
         ));
     }
 

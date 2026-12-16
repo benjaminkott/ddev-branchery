@@ -88,10 +88,11 @@ async function letGo(worktrees: Worktree[], handlers: TidyHandlers): Promise<voi
     // Asked for all at once, and kept beside the name each was asked about, so
     // the one followed is named after the worktree it is actually removing and
     // not after the first in the list, which may have been refused.
-    // A merged branch is held by the project's own and needs nothing; a gone one
-    // was ticked by hand against the line saying its commits may be nowhere else.
+    // A merged branch is held where it arrived and needs nothing, also where the
+    // remote dropped it since; one that is only gone was ticked by hand against
+    // the line saying its commits may be nowhere else.
     const answers = await Promise.allSettled(
-        worktrees.map((worktree) => api.removeWorktree(worktree.name, worktree.gone)),
+        worktrees.map((worktree) => api.removeWorktree(worktree.name, worktree.gone && !worktree.merged)),
     );
     const started: { job: string; name: string }[] = [];
     answers.forEach((answer, index) => {

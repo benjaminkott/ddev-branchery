@@ -29,9 +29,12 @@ export async function sync(worktree: Worktree, handlers: JobHandlers): Promise<v
  * committed was only ever in that directory.
  */
 function losses(worktree: Worktree, taken: boolean): string[] {
+    // Merged work is kept where it arrived, whatever the branch itself tracks.
+    const alone = taken && !worktree.merged;
+
     return [
-        ...(taken && worktree.ahead === null ? [t('confirm.worktree.nowhere')] : []),
-        ...(taken && worktree.ahead !== null && worktree.ahead > 0
+        ...(alone && worktree.ahead === null ? [t('confirm.worktree.nowhere')] : []),
+        ...(alone && worktree.ahead !== null && worktree.ahead > 0
             ? [t('confirm.worktree.unpushed', { count: worktree.ahead })]
             : []),
         ...(worktree.changes > 0 ? [t('confirm.worktree.changes', { count: worktree.changes })] : []),

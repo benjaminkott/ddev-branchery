@@ -25,7 +25,7 @@ final readonly class BranchDetail implements \JsonSerializable
         /** Commits it has that the upstream has not, and the other way round. */
         public ?int $ahead = null,
         public ?int $behind = null,
-        /** Every commit is in the project's own branch. */
+        /** Every commit is in the project's own branch, by its hash. */
         public bool $merged = false,
         /** It tracked a remote branch and the remote has it no longer. */
         public bool $gone = false,
