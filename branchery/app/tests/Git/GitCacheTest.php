@@ -8,6 +8,7 @@ use App\Git\Facts;
 use App\Git\Git;
 use App\Git\Runner;
 use App\Jobs\Locks;
+use App\Kept;
 use App\ManagedFiles;
 use App\Project;
 use App\Tests\Fake\Assembled;
@@ -41,7 +42,7 @@ final class GitCacheTest extends TestCase
      */
     public function testInvalidateDropsEverythingFactsRemembers(): void
     {
-        $facts = new Facts(self::project(), new Runner(self::project(), new RecordingContainer()));
+        $facts = new Facts(self::project(), new Runner(self::project(), new RecordingContainer()), new Kept(self::project(), new ManagedFiles(0, 0), 'distances'));
 
         $kept = self::caches();
         self::assertNotSame([], $kept, 'no cached fields were found; this test has stopped testing anything');

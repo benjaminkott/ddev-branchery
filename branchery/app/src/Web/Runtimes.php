@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Web;
 
+use App\Kept;
+
 /**
  * What the web container runs on: the PHP it serves with, the FPM pools beside
  * it, the Node it has. None is about any worktree, all three are asked for on
@@ -13,16 +15,18 @@ namespace App\Web;
  * /usr/local/n/bin, which is on the shell's path and not on the one a command
  * handed to the container directly is looked for on.
  *
- * Remembered no longer than this process runs: the container is rebuilt under
- * a page that stands open.
+ * Kept for as long as it is the same container: one is rebuilt under a page that
+ * stands open.
  */
 final class Runtimes
 {
     /** @var ?array{php: string, pools: list<string>, node: ?string} */
     private ?array $read = null;
 
-    public function __construct(private readonly WebContainer $web)
-    {
+    public function __construct(
+        private readonly WebContainer $web,
+        private readonly Kept $kept,
+    ) {
     }
 
     /** The version the project itself is served with. */
@@ -50,6 +54,18 @@ final class Runtimes
     /** @return array{php: string, pools: list<string>, node: ?string} */
     private function all(): array
     {
+        return $this->read ??= $this->known();
+    }
+
+    /** @return array{php: string, pools: list<string>, node: ?string} */
+    private function known(): array
+    {
+        $container = $this->web->identity();
+        $kept = $this->kept->read();
+        if ($container !== '' && ($kept['container'] ?? null) === $container && \is_string($kept['said'] ?? null)) {
+            return self::readingOf($kept['said']);
+        }
+
         // Each answer says which of the three it is, so a container with no Node
         // simply says nothing about one rather than leaving a line to be counted.
         $script = <<<'SH'
@@ -59,7 +75,14 @@ final class Runtimes
             true
             SH;
 
-        return $this->read ??= self::readingOf($this->web->run(['bash', '-c', $script])->output);
+        $said = $this->web->run(['bash', '-c', $script])->output;
+        $read = self::readingOf($said);
+        // One still starting may not have its tools in place yet.
+        if ($container !== '' && $read['php'] !== '' && $read['pools'] !== []) {
+            $this->kept->write(['container' => $container, 'said' => $said]);
+        }
+
+        return $read;
     }
 
     /**

@@ -228,6 +228,20 @@ final readonly class GitOutput
         return $finished;
     }
 
+    /** @return array<string, string> the commit each ref ends at, by its full name */
+    public static function tipsOf(string $output): array
+    {
+        $tips = [];
+        foreach (explode("\n", $output) as $line) {
+            $parts = explode(' ', trim($line), 2);
+            if (\count($parts) === 2) {
+                $tips[$parts[1]] = $parts[0];
+            }
+        }
+
+        return $tips;
+    }
+
     /**
      * The two columns are the index and the working copy, and the reader is told
      * the one word that fits both; a rename is named by its new path.

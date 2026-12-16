@@ -27,6 +27,9 @@ final class RecordingContainer implements WebContainer
      */
     public array $ran = [];
 
+    /** Nobody's, so nothing is kept between two of them unless a test says which it is. */
+    public string $identity = '';
+
     /** @var list<array{string, CommandResult}> */
     private array $answers = [];
 
@@ -62,6 +65,11 @@ final class RecordingContainer implements WebContainer
         $this->watchers[] = [$match, $watcher];
 
         return $this;
+    }
+
+    public function identity(): string
+    {
+        return $this->identity;
     }
 
     public function listen(?\Closure $sink): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Web;
 
+use App\Tests\Fake\Wiring;
 use App\Web\Runtimes;
 use PHPUnit\Framework\TestCase;
 
@@ -40,6 +41,26 @@ final class RuntimesTest extends TestCase
     public function testSurvivesAnEmptyAnswer(): void
     {
         self::assertSame(['php' => '', 'pools' => [], 'node' => null], Runtimes::readingOf(''));
+    }
+
+    /** It is asked on every look, and changes only with the container. */
+    public function testAContainerIsAskedOnceAndItsSuccessorAgain(): void
+    {
+        $root = sys_get_temp_dir() . '/branchery-runtimes-' . bin2hex(random_bytes(4));
+        try {
+            $asked = 0;
+            // A Wiring each, as every request is a process of its own.
+            foreach ([['first', '8.3'], ['first', '8.3'], ['second', '8.4']] as [$container, $version]) {
+                $wiring = new Wiring($root);
+                $wiring->web->identity = $container;
+                $wiring->web->answer('PHP_MAJOR_VERSION', "php {$version}\npool {$version}");
+                self::assertSame($version, $wiring->runtimes->php());
+                $asked += \count($wiring->web->commands());
+            }
+            self::assertSame(2, $asked);
+        } finally {
+            (new Wiring($root))->remove();
+        }
     }
 
     /**

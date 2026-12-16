@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Git;
 
+use App\Kept;
 use App\Model\Branch;
 use App\Model\WorktreeState;
 use App\Project;
@@ -36,6 +37,8 @@ final class Facts
     public function __construct(
         private readonly Project $project,
         private readonly Runner $runner,
+        /** How far commits stand apart, which is true for as long as there are such commits. */
+        private readonly Kept $measured,
     ) {
         // Whatever wrote, everything read before it is now a guess.
         $this->runner->onWrite($this->invalidate(...));
@@ -309,9 +312,9 @@ final class Facts
         SH;
 
     /**
-     * Three answers the page wants on every look, for one process start.
+     * What the page wants of the branches on every look, for one process start.
      *
-     * @return array{default: string, refs: list<Branch>, finished: array{merged: list<string>, gone: list<string>}}
+     * @return array{default: string, refs: list<Branch>, finished: array{merged: list<string>, gone: list<string>}, tips: array<string, string>}
      */
     private function branches(): array
     {
@@ -337,6 +340,8 @@ final class Facts
                 git -C "$1" for-each-ref --sort=-committerdate --format="$4" refs/heads/ ${2:+"refs/remotes/$2/"} 2>/dev/null
                 printf '\036finished\n'
                 finished "$1" "$3"
+                printf '\036tips\n'
+                git -C "$1" for-each-ref --format='%(objectname) %(refname)' refs/heads refs/remotes 2>/dev/null
                 SH;
 
             $said = GitOutput::sectionsOf($this->runner->shell($script, [
@@ -350,6 +355,7 @@ final class Facts
                     $namespaces,
                 ),
                 'finished' => GitOutput::finishedOf($said['finished'] ?? ''),
+                'tips' => GitOutput::tipsOf($said['tips'] ?? ''),
             ];
         });
     }
@@ -479,7 +485,24 @@ final class Facts
      */
     private function measure(array $pairs): void
     {
-        if ($pairs === []) {
+        $tips = [];
+        foreach ($pairs as $pair) {
+            foreach (explode("\t", $pair) as $name) {
+                $tips[$name] = $this->tipOf((string) $name);
+            }
+        }
+        $measured = $this->measured->read();
+        $open = [];
+        foreach ($pairs as $pair) {
+            [$branch, $candidate] = explode("\t", $pair);
+            $count = $measured[$tips[$branch] . ' ' . $tips[$candidate]] ?? null;
+            if (\is_array($count) && \is_int($count[0] ?? null) && \is_int($count[1] ?? null)) {
+                $this->stands($branch, $candidate, [$count[0], $count[1]]);
+            } else {
+                $open[] = $pair;
+            }
+        }
+        if ($open === []) {
             return;
         }
 
@@ -488,27 +511,66 @@ final class Facts
 
             apart() {
                 [ -n "$2" ] || return 0
-                counted="$(git -C "$repository" rev-list --left-right --count "$2...$1" 2>/dev/null)" || return 0
+                # By commit, or a branch moving meanwhile would be kept under the one it left.
+                counted="$(git -C "$repository" rev-list --left-right --count "${tip[$2]:-$2}...${tip[$1]:-$1}" 2>/dev/null)" || return 0
                 printf '%s\t%s\t%s\n' "$1" "$2" "$counted"
             }
 
             repository="$1"
+            declare -A tip
+            while IFS=$'\t' read -r name commit; do
+                [ -z "$commit" ] || tip["$name"]="$commit"
+            done <<< "$3"
             printf '%s\n' "$2" | spread apart
             SH;
 
-        $said = $this->runner->shell($script, [$this->project->hostRoot(), implode("\n", $pairs)]);
+        $said = $this->runner->shell($script, [
+            $this->project->hostRoot(),
+            implode("\n", $open),
+            implode("\n", array_map(static fn (int|string $name, string $tip): string => $name . "\t" . $tip, array_keys($tips), $tips)),
+        ]);
 
-        $known = $this->apart();
-        // Pair by pair and not by spreading one map into another: a branch called
-        // "13" is an integer key, and a spread renumbers those.
+        $found = false;
         foreach (Lineage::distancesOf($said->output) as $branch => $apart) {
             foreach ($apart as $candidate => $count) {
-                $known[(string) $branch][(string) $candidate] = $count;
-                // The same fact read from the other end.
-                $known[(string) $candidate][(string) $branch] = [$count[1], $count[0]];
+                $this->stands((string) $branch, (string) $candidate, $count);
+                $from = $tips[$branch] ?? '';
+                $to = $tips[$candidate] ?? '';
+                if ($from !== '' && $to !== '') {
+                    $measured[$from . ' ' . $to] = $count;
+                    $found = true;
+                }
             }
         }
+        if ($found) {
+            // Only between commits a branch still ends at: every commit made leaves a
+            // row of these behind.
+            $ends = array_flip($this->branches()['tips']);
+            $still = static function (int|string $pair) use ($ends): bool {
+                [$from, $to] = explode(' ', (string) $pair) + ['', ''];
+
+                return isset($ends[$from], $ends[$to]);
+            };
+            $this->measured->write(array_filter($measured, $still, ARRAY_FILTER_USE_KEY));
+        }
+    }
+
+    /** @param array{int, int} $count */
+    private function stands(string $branch, string $candidate, array $count): void
+    {
+        $known = $this->apart();
+        $known[$branch][$candidate] = $count;
+        // The same fact read from the other end.
+        $known[$candidate][$branch] = [$count[1], $count[0]];
         $this->kept['apart'] = $known;
+    }
+
+    /** The commit a name in a distance stands for, or nothing where it is no branch. */
+    private function tipOf(string $name): string
+    {
+        $tips = $this->branches()['tips'];
+
+        return $tips['refs/heads/' . $name] ?? $tips['refs/remotes/' . $name] ?? '';
     }
 
     /**

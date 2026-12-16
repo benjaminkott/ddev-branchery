@@ -34,6 +34,15 @@ final class DockerContainer implements WebContainer
         $this->sink = $sink;
     }
 
+    public function identity(): string
+    {
+        $process = new Process(['docker', 'inspect', '--format', '{{.Id}} {{.State.StartedAt}}', $this->containerName]);
+        $process->setTimeout(10);
+        $process->run();
+
+        return $process->isSuccessful() ? trim($process->getOutput()) : '';
+    }
+
     /**
      * @param list<string>          $command
      * @param bool                  $stream      whether this is work whose output

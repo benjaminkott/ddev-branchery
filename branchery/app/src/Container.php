@@ -199,7 +199,11 @@ final class Container
 
     public function gitFacts(): Facts
     {
-        return $this->share(Facts::class, fn (): Facts => new Facts($this->project(), $this->gitRunner()));
+        return $this->share(Facts::class, fn (): Facts => new Facts(
+            $this->project(),
+            $this->gitRunner(),
+            new Kept($this->project(), $this->files(), 'distances'),
+        ));
     }
 
     public function git(): Git
@@ -222,7 +226,10 @@ final class Container
     /** What the web container itself runs on, asked in one go -- see Runtimes. */
     public function runtimes(): Runtimes
     {
-        return $this->share(Runtimes::class, fn (): Runtimes => new Runtimes($this->web()));
+        return $this->share(Runtimes::class, fn (): Runtimes => new Runtimes(
+            $this->web(),
+            new Kept($this->project(), $this->files(), 'runtimes'),
+        ));
     }
 
     public function php(): PhpVersions

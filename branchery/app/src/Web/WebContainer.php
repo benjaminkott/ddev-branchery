@@ -26,6 +26,12 @@ interface WebContainer
     public function listen(?\Closure $sink): void;
 
     /**
+     * Which container this is and since when it runs, empty where nobody can say:
+     * what is true of one is a guess about the next.
+     */
+    public function identity(): string;
+
+    /**
      * @param list<string>          $command
      * @param bool                  $stream      whether this is work whose output
      *                                           belongs in the log, as opposed to a

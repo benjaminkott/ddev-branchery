@@ -12,6 +12,8 @@ use App\Git\Repository;
 use App\Git\Runner;
 use App\Git\WorkingCopy;
 use App\Jobs\Locks;
+use App\Kept;
+use App\ManagedFiles;
 use App\Project;
 use App\Web\WebContainer;
 
@@ -30,7 +32,7 @@ final class Assembled
 
         return new Git(
             $runner,
-            new Facts($project, $runner),
+            new Facts($project, $runner, new Kept($project, new ManagedFiles(0, 0), 'distances')),
             new History($runner),
             new WorkingCopy($runner),
             new Repository($project, $runner, $locks),

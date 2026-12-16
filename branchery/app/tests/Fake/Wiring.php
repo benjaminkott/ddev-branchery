@@ -12,6 +12,7 @@ use App\Jobs\JobRunner;
 use App\ManagedFiles;
 use App\Operation\WorktreeManager;
 use App\Project;
+use App\Web\Runtimes;
 use App\Worktree\Surroundings;
 use App\Worktree\Worktrees;
 use Symfony\Component\Filesystem\Filesystem;
@@ -38,6 +39,7 @@ final class Wiring
     public readonly ManagedFiles $files;
     public readonly Surroundings $surroundings;
     public readonly ApiController $api;
+    public readonly Runtimes $runtimes;
 
     /** @param list<string> $hostnames what DDEV routes to the project beside its own name */
     public function __construct(public readonly string $root, array $hostnames = [])
@@ -68,6 +70,7 @@ final class Wiring
         $this->jobs = $container->jobs();
         $this->files = $container->files();
         $this->surroundings = $container->surroundings();
+        $this->runtimes = $container->runtimes();
         // The API over the same graph. What it answers with is the one thing the
         // interface is written against, and the shape of that is worth holding to
         // -- see ApiAnswersTest.

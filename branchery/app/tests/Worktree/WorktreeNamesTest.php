@@ -6,6 +6,7 @@ namespace App\Tests\Worktree;
 
 use App\Config\Recipes;
 use App\Jobs\Locks;
+use App\Kept;
 use App\ManagedFiles;
 use App\Project;
 use App\Tests\Fake\Assembled;
@@ -54,8 +55,8 @@ final class WorktreeNamesTest extends TestCase
         return new Worktrees(
             $project,
             $files,
-            new PhpVersions($project, $web, new VersionMap($project->stateDirectory() . '/php.map', $files, $locks), new Runtimes($web), $locks),
-            new NodeVersions($web, new VersionMap($project->stateDirectory() . '/node.map', $files, $locks), new Runtimes($web)),
+            new PhpVersions($project, $web, new VersionMap($project->stateDirectory() . '/php.map', $files, $locks), new Runtimes($web, new Kept($project, $files, 'runtimes')), $locks),
+            new NodeVersions($web, new VersionMap($project->stateDirectory() . '/node.map', $files, $locks), new Runtimes($web, new Kept($project, $files, 'runtimes'))),
             Assembled::git($project, $web, $locks),
             new DatabaseServer($web),
             new Recipes($this->root, \dirname(__DIR__, 2) . '/defaults'),
