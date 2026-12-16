@@ -6302,7 +6302,7 @@ ${ru()}
             >${a}<bk-button slot="actions" size="sm" @click=${()=>dr(i,this.handlers)}
                 >${b("table.provision")}</bk-button
             ></bk-alert
-        >`}stopped(e){let t=this.past.lastFailed(e.name),a=t===null?null:this.past.stoppedIn(t.id);return a===null?b("detail.unfinished"):b("detail.unfinishedAt",{no:a.no,step:a.step,reason:a.reason})}commitList(e){let t=this.log.of(e.name),a=this.log.trouble(e.name);return a!==""?We(b("detail.commitsHeading"),fe(a)):t!==null&&t.commits.length===0&&e.changes===0?c:We(b("detail.commitsHeading"),this.log.body(e.name,i=>`#/w/${encodeURIComponent(e.name)}/c/${i}`,e.changes===0?c:this.uncommitted(e)))}uncommitted(e){return n`<bk-timeline-item
+        >`}stopped(e){let t=this.past.lastFailed(e.name),a=t===null?null:this.past.stoppedIn(t.id);return a===null?b("detail.unfinished"):b("detail.unfinishedAt",{no:a.no,step:a.step,reason:a.reason})}commitList(e){let t=this.log.of(e.name),a=this.log.trouble(e.name);return a!==""?We(b("detail.commitsHeading"),fe(a)):t?.commits.length===0&&e.changes===0?c:We(b("detail.commitsHeading"),this.log.body(e.name,i=>`#/w/${encodeURIComponent(e.name)}/c/${i}`,e.changes===0?c:this.uncommitted(e)))}uncommitted(e){return n`<bk-timeline-item
             current
             tone="attention"
             heading=${b("table.uncommitted")}

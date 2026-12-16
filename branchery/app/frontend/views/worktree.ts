@@ -386,7 +386,7 @@ export class WorktreeView extends View {
         if (trouble !== '') {
             return card(t('detail.commitsHeading'), said(trouble));
         }
-        if (read !== null && read.commits.length === 0 && worktree.changes === 0) {
+        if (read?.commits.length === 0 && worktree.changes === 0) {
             return nothing;
         }
 
