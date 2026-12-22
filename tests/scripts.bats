@@ -145,6 +145,15 @@ teardown() {
     [ "$output" = "shop" ]
 }
 
+@test "the last hostname in the list is a label like the others" {
+    run bash -c 'source "$0"; project_labels "$1" blog.ddev.site' "${SCRIPT}" \
+        "blog.ddev.site,*.blog.ddev.site,shop.blog.ddev.site,eu.blog.ddev.site"
+
+    [ "$status" -eq 0 ]
+    [ "$output" = "shop
+eu" ]
+}
+
 @test "the project's labels get a link onto the project, and a label it lost loses its link" {
     mkdir -p "${WORK}/docroots"
     ln -s ../../../.. "${WORK}/docroots/gone"

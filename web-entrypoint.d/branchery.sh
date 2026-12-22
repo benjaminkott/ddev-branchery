@@ -70,7 +70,7 @@ webserver() {
 # meet the wildcard and needs nothing here.
 project_labels() {
     local hostnames="$1" tld="$2" hostname
-    printf '%s' "$hostnames" | tr ',' '\n' | while IFS= read -r hostname; do
+    printf '%s\n' "$hostnames" | tr ',' '\n' | while IFS= read -r hostname; do
         hostname="$(printf '%s' "$hostname" | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')"
         case "$hostname" in
             ''|*'*'*) continue ;;
