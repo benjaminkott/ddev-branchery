@@ -32,7 +32,7 @@
         "typescript-eslint": "8.77.0"
     },
     "dependencies": {
-        "@bk2k/ui": "0.7.34",
+        "@bk2k/ui": "0.7.41",
         "lit": "^3.3.3"
     }
 }
